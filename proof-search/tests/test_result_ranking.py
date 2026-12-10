@@ -8,7 +8,7 @@ import pytest
 PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from agent.context_search import ResultReducer
+from prover_backends.rocq.search import ResultReducer
 
 GOAL = "forall n m : Z, Z.add n m = Z.add m n"
 
@@ -34,7 +34,7 @@ def search_output(names, module="Z"):
 
 
 def summarized(reducer, content):
-    reduced, method = reducer.reduce_result(content, 'direct_search', GOAL)
+    reduced, method = reducer.reduce_result(content, 'search', GOAL)
     assert method == "structured_summary", method
     return [line for line in reduced.splitlines() if line[:2].strip().rstrip('.').isdigit()]
 

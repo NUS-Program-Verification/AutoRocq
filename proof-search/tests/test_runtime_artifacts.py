@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from main import setup_output_directory
-from utils.scratch import ScratchProof
+from prover_backends.rocq.scratch import ScratchProof
 
 
 def test_scratch_restores_coqproject_in_explicit_workspace(tmp_path):
@@ -49,3 +49,24 @@ def test_default_output_directory_uses_parsed_proof_path(tmp_path):
     assert output.parent == proof.parent
     assert output.name.startswith("autorocq-")
     assert output.is_dir()
+
+
+def test_harvest_keeps_the_agents_progress_after_the_session_dies(tmp_path):
+    import logging
+    from main import _harvest_proof
+    from tests.test_utils import create_coq_interface
+
+    source = tmp_path / "harvest.v"
+    source.write_text("Theorem t : True /\\ True.\nProof.\nAdmitted.\n")
+    interface = create_coq_interface(source)
+    session = interface.proof_file
+    try:
+        assert interface.apply_tactic("split.")
+        interface.proof_file = None
+        out = tmp_path / "out"
+        out.mkdir()
+        _harvest_proof({"interface": interface}, out, logging.getLogger("harvest"))
+        assert "split." in (out / "harvest.v").read_text()
+    finally:
+        interface.proof_file = session
+        interface.close()

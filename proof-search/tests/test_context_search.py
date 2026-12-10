@@ -10,15 +10,16 @@ import pytest
 PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from prover_backends.rocq.backend import RocqBackend
 from agent.context_manager import ContextManager
-from agent.context_search import ContextSearch, ResultReducer, SearchResult
+from prover_backends.types import SearchResult
+from prover_backends.rocq.search import ResultReducer
 from agent.proof_controller import ProofController
-from backend.coq_interface import CoqInterface
 from tests.test_utils import configure_test_library, temp_example_copy, create_coq_interface
 from utils.config import ProofAgentConfig
 from utils.logger import setup_logger
 
-# Work on a throwaway copy: CoqInterface.load() pops the trailing "Admitted."
+# Work on a throwaway copy: RocqInterface.load() pops the trailing "Admitted."
 # and coqpyt writes that change straight back to the file on disk, which would
 # otherwise leave the tracked example without its proof terminator.
 coq_file = temp_example_copy("main_loop_invariant_2_established_Coq.v")
@@ -43,15 +44,14 @@ QUERY_EXPECTATIONS = [
 
 # method, argument, goal context, fragments the content must contain
 SEARCH_EXPECTATIONS = [
-    ("search_lemma", "Z.abs", "0 <= Z.abs x", ["Z.abs"]),
-    ("search_lemma", "to_sint32", "is_sint32 (to_sint32 x)", ["to_sint32"]),
-    ("search_pattern", "(_ <= _)", "x <= y -> y <= z -> x <= z", ["<="]),
-    ("print_definition", "nat", "", ["Inductive nat : Set"]),
-    ("print_definition", "bool", "", ["Inductive bool : Set"]),
-    ("check_term", "to_sint32", "", ["to_sint32"]),
-    ("about_identifier", "Z.abs", "", ["Z.abs"]),
-    ("locate_definition", "le", "", ["le"]),
-    ("search", "Print bool.", "", ["Inductive bool : Set"]),
+    ("Search Z.abs.", "0 <= Z.abs x", ["Z.abs"]),
+    ("Search to_sint32.", "is_sint32 (to_sint32 x)", ["to_sint32"]),
+    ("Search (_ <= _).", "x <= y -> y <= z -> x <= z", ["<="]),
+    ("Print nat.", "", ["Inductive nat : Set"]),
+    ("Print bool.", "", ["Inductive bool : Set"]),
+    ("Check to_sint32.", "", ["to_sint32"]),
+    ("About Z.abs.", "", ["Z.abs"]),
+    ("Locate le.", "", ["le"]),
 ]
 
 # Entries shaped like _parse_search_entries output, for the ranking tests.
@@ -65,19 +65,19 @@ RANK_ENTRIES = [
 # Boundaries matter: max_small_result is inclusive, so 500 is still "none" and
 # 501 is the first medium result.
 REDUCTION_BANDS = [
-    (100, "search_lemma", "none"),
-    (100, "print_definition", "none"),
-    (500, "search_lemma", "none"),
-    (500, "print_definition", "none"),
-    (501, "search_lemma", "boundary_aware_truncation"),
-    (501, "print_definition", "simple_truncation"),
-    (750, "search_lemma", "boundary_aware_truncation"),
-    (1000, "search_lemma", "boundary_aware_truncation"),
-    (1000, "print_definition", "simple_truncation"),
-    (1001, "search_lemma", "structured_summary"),
-    (1001, "print_definition", "boundary_aware_truncation"),
-    (5000, "search_lemma", "structured_summary"),
-    (5000, "print_definition", "boundary_aware_truncation"),
+    (100, "search", "none"),
+    (100, "print", "none"),
+    (500, "search", "none"),
+    (500, "print", "none"),
+    (501, "search", "boundary_aware_truncation"),
+    (501, "print", "simple_truncation"),
+    (750, "search", "boundary_aware_truncation"),
+    (1000, "search", "boundary_aware_truncation"),
+    (1000, "print", "simple_truncation"),
+    (1001, "search", "structured_summary"),
+    (1001, "print", "boundary_aware_truncation"),
+    (5000, "search", "structured_summary"),
+    (5000, "print", "boundary_aware_truncation"),
 ]
 
 
@@ -89,8 +89,8 @@ def load_config():
 def assert_real_result(query, result):
     """Fail on anything that is not a genuine query hit.
 
-    CoqInterface.execute_query() returns None on failure (reason on last_error),
-    and ContextSearch turns that into content prefixed "Query failed:". Neither
+    RocqInterface.execute_query() returns None on failure (reason on last_error),
+    and RocqBackend.search turns that into content prefixed "Query failed:". Neither
     is a result, and nor is a successful-but-empty "No results found." for the
     queries asserted here.
     """
@@ -109,7 +109,7 @@ def get_interface():
     if _interface is None:
         config = load_config()
         coq = create_coq_interface(coq_file, config=config)
-        print("✅ CoqInterface loaded")
+        print("✅ RocqInterface loaded")
         _interface = coq
     return _interface
 
@@ -129,12 +129,14 @@ def _shared_interface():
 
 
 class FakeCoq:
-    """A CoqInterface double: the query layer."""
+    """A RocqInterface double: the query layer."""
 
     def __init__(self, result, error=None):
         self.result = result
         self.error = error
-        self.proof_file = object()  # non-None, so ContextSearch skips load()
+
+    def is_loaded(self):
+        return True
 
     def execute_query(self, _query):
         return self.result
@@ -143,26 +145,24 @@ class FakeCoq:
         return self.error
 
 
-class FakeSearch:
+class FakeQueryBackend:
+    GOAL = "0 <= Z.abs x"
+
     def __init__(self, result):
         self.result = result
         self.goal_contexts = []
+
+    def get_goal_str(self):
+        return self.GOAL
 
     def search(self, _query, goal_context=""):
         self.goal_contexts.append(goal_context)
         return self.result
 
 
-class FakeProofState:
-    GOAL = "0 <= Z.abs x"
-
-    def get_goal_str(self):
-        return self.GOAL
-
-
 def test_failed_command_search_preserves_the_error():
     error = "Error executing Search: lsp endpoint died"
-    result = ContextSearch(FakeCoq(None, error)).search("Search Z.abs.")
+    result = RocqBackend(FakeCoq(None, error)).search("Search Z.abs.")
 
     assert result.metadata["error"] == error
     assert result.content == f"Query failed: {error}"
@@ -171,8 +171,7 @@ def test_failed_command_search_preserves_the_error():
 
 def make_context_manager(result):
     manager = object.__new__(ContextManager)
-    manager.context_search = FakeSearch(result)
-    manager.coq = FakeProofState()
+    manager.backend = FakeQueryBackend(result)
     manager.enable_context_search = True
     manager.last_action_info = {}
     manager.logger = setup_logger("test_context_search")
@@ -206,7 +205,7 @@ def test_context_manager_distinguishes_failure_from_empty_results():
 
         assert success is expected_success
         assert result.content in response
-        assert manager.context_search.goal_contexts == [FakeProofState.GOAL]
+        assert manager.backend.goal_contexts == [FakeQueryBackend.GOAL]
 
 
 class FakeContextManager:
@@ -245,7 +244,7 @@ def make_search_output(size):
 
 def test_coq_setup():
     """The fixture file and every configured library have to actually be there."""
-    print("\n🔧 Checking CoqInterface Setup...")
+    print("\n🔧 Checking RocqInterface Setup...")
 
     assert coq_file.exists(), f"missing fixture: {coq_file}"
     content = coq_file.read_text()
@@ -278,17 +277,14 @@ def test_query_commands_return_real_results():
 
 
 def test_command_search_returns_real_content():
-    """The same, through ContextSearch, with its size bookkeeping checked."""
-    print("\n🔬 Testing ContextSearch:")
+    """The same, through RocqBackend.search, with its size bookkeeping checked."""
+    print("\n🔬 Testing RocqBackend.search:")
 
-    coq_search = ContextSearch(get_interface())
+    backend = RocqBackend(get_interface())
     small_result_limit = ResultReducer().max_small_result
 
-    for method_name, argument, goal_context, expected in SEARCH_EXPECTATIONS:
-        method = getattr(coq_search, method_name)
-        result = method(argument) if not goal_context else method(argument, goal_context)
-
-        label = f"{method_name}({argument})"
+    for label, goal_context, expected in SEARCH_EXPECTATIONS:
+        result = backend.search(label, goal_context)
         assert_real_result(label, result.content)
         assert not result.metadata.get("error"), f"{label}: {result.metadata}"
         for fragment in expected:
@@ -318,17 +314,16 @@ def test_command_search_returns_real_content():
 
 def test_large_results_are_summarized():
     """A genuinely large search must be cut down, not passed through."""
-    coq_search = ContextSearch(get_interface())
-    result = coq_search.search_pattern("(_ <= _)", "x <= y -> y <= z -> x <= z")
+    result = RocqBackend(get_interface()).search("Search (_ <= _).", "x <= y -> y <= z -> x <= z")
 
-    assert_real_result("search_pattern((_ <= _))", result.content)
+    assert_real_result("Search (_ <= _).", result.content)
     assert result.original_size > 1000, (
         f"expected a large result to summarize, got {result.original_size} chars"
     )
     assert result.reduction_applied == "structured_summary"
     assert result.result_size < result.original_size
     print(
-        f"\n💾 search_pattern((_ <= _)): {result.original_size} -> "
+        f"\n💾 Search (_ <= _).: {result.original_size} -> "
         f"{result.result_size} chars [{result.reduction_applied}]"
     )
 
@@ -340,13 +335,13 @@ def test_a_search_with_no_hits_reports_no_results():
     found." is the whole miss signal. Ranking of real hits is a separate thing
     and lives in ResultReducer._rank_entries.
     """
-    coq_search = ContextSearch(get_interface())
+    coq_search = RocqBackend(get_interface())
 
-    hit = coq_search.search_lemma("Z.abs", "0 <= Z.abs x")
+    hit = coq_search.search("Search Z.abs.", "0 <= Z.abs x")
     assert hit.source == "coq_command"
     assert hit.result_size > 0 and "No results found" not in hit.content
 
-    miss = coq_search.search_lemma("definitely_not_a_lemma_xyz")
+    miss = coq_search.search('Search "definitely_not_a_lemma_xyz".')
     assert "No results found" in miss.content, (
         f"a search with no hits should say so, got {miss.content[:200]!r}"
     )
@@ -358,9 +353,7 @@ def test_goal_context_changes_the_summary():
     # One reducer per call: _structured_summarization mutates result_hit_count,
     # so a shared instance would make this order-dependent.
     def summarize(goal_context):
-        return ContextSearch(get_interface()).search_pattern(
-            "(_ <= _)", goal_context
-        ).content
+        return RocqBackend(get_interface()).search("Search (_ <= _).", goal_context).content
 
     no_context = summarize("")
     decidable = summarize("decidable comparison of two integers")
@@ -418,7 +411,7 @@ def test_reduction_bands():
     print("\n📏 Testing reduction band selection:")
     reducer = ResultReducer()
 
-    assert reducer.reduce_result("", "search_lemma", "") == ("", "none")
+    assert reducer.reduce_result("", "search", "") == ("", "none")
 
     for size, query_type, expected in REDUCTION_BANDS:
         content = make_search_output(size)
