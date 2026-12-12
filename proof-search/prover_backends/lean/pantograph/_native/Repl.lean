@@ -17,6 +17,7 @@ structure State where
   goalStates : Std.HashMap Nat GoalState := Std.HashMap.emptyWithCapacity
 
   env : Environment
+  headerEnv? : Option Environment := .none
   -- Parser state
   scope : Elab.Command.Scope := { header := "" }
 
@@ -339,6 +340,18 @@ end Goal
 
 section Frontend
 
+def frontend_header (args : Protocol.FrontendHeader) : EMainM Protocol.FrontendHeaderResult := do
+  let inputCtx := Parser.mkInputContext args.file "<anonymous>"
+  let (header, parserState, messages) ← Parser.parseHeader inputCtx
+  let imports := Elab.headerToImports header
+  if Elab.HeaderSyntax.isModule header || imports.any (fun i => i.importAll || !i.isExported) then
+    Protocol.throw $ errorI "frontend" "Module headers with import visibility modifiers are not supported"
+  return {
+    imports := imports.map (·.module),
+    headerEnd := parserState.pos.byteIdx,
+    messages := ← messages.toArray.mapM (·.serialize)
+  }
+
 def frontend_distil (args : Protocol.FrontendDistil) : EMainM Protocol.FrontendDistilResult := do
   let config := {
     binderName? := args.binderName?,
@@ -352,6 +365,8 @@ def frontend_distil (args : Protocol.FrontendDistil) : EMainM Protocol.FrontendD
   return { targets }
 
 structure CompilationUnit where
+  sorrys : List Frontend.InfoWithContext := []
+  scope : Elab.Command.Scope
   -- Environment immediately before the unit
   env : Environment
   boundary : Nat × Nat
@@ -369,11 +384,17 @@ def frontend_process (args : Protocol.FrontendProcess) : EMainM Protocol.Fronten
     | .none, .some file =>
       pure (defaultFileName, file)
     | _, _ => Protocol.throw $ .errorCommand "Exactly one of {fileName, file} must be supplied"
-  let env?: Option Environment ← if args.readHeader then
+  let env?: Option Environment ← if args.reuseHeader?.getD false then do
+      let .some env := (← getMainState).headerEnv?
+        | Protocol.throw $ errorI "frontend" "No imported header environment"
+      pure (.some env)
+    else if args.readHeader then
       pure .none
     else do
       .some <$> getEnv
   let (context, state) ← do Frontend.createContextStateFromFile file fileName env? {}
+  if args.collectSorrys?.getD false then
+    modify fun s => { s with headerEnv? := .some state.commandState.env }
   let frontendM: Frontend.FrontendM (List CompilationUnit) :=
     Frontend.mapCompilationSteps λ step => do
     let boundary := (step.src.startPos.byteIdx, step.src.stopPos.byteIdx)
@@ -386,7 +407,10 @@ def frontend_process (args : Protocol.FrontendProcess) : EMainM Protocol.Fronten
         step.newConstants
       else
         pure .empty
+    let sorrys ← if args.collectSorrys?.getD false then Frontend.collectSorrys step else pure []
     return {
+      sorrys,
+      scope := step.scope,
       env := step.before,
       boundary,
       invocations,
@@ -407,6 +431,16 @@ def frontend_process (args : Protocol.FrontendProcess) : EMainM Protocol.Fronten
     let data : Protocol.FrontendData := { units }
     IO.FS.writeFile fileName (toJson data |>.compress)
   let units ← li.mapM λ step => withEnv step.env do
+    let (goalStateId?, goals, goalSrcBoundaries) ← if step.sorrys.isEmpty then
+        pure (.none, #[], [])
+      else do
+        let annotated ← liftMetaM $ Frontend.sorrysToGoalState step.sorrys
+        let id ← newGoalState annotated.state
+        let goals ← runCoreM $ annotated.state.serializeGoals (← getMainState).options |>.run'
+        pure (.some id, goals, annotated.srcBoundaries.map fun (a, b) => (a.byteIdx, b.byteIdx))
+    let sorryIsTactic := step.sorrys.map fun info => match info.info with
+      | .ofTacticInfo _ => true
+      | _ => false
     let newConstants? := if args.newConstants then
         .some $ step.newConstants.toArray
       else
@@ -414,10 +448,14 @@ def frontend_process (args : Protocol.FrontendProcess) : EMainM Protocol.Fronten
     let nInvocations? := if args.invocations?.isSome then .some step.invocations.length else .none
     return {
       boundary := step.boundary,
+      goalStateId?, goals, goalSrcBoundaries, sorryIsTactic,
       messages := step.messages,
       nInvocations?,
       newConstants?,
     }
+  if args.collectSorrys?.getD false then
+    if let [target] := li.filter (! ·.sorrys.isEmpty) then
+      modify fun s => { s with env := target.env, scope := target.scope }
   return { units }
 
 end Frontend
@@ -464,6 +502,7 @@ def execute (command : Protocol.Command) : MainM Json := do
   | "frontend.process" => run frontend_process
   | "frontend.distil"  => run frontend_distil
   | "frontend.track"   => run frontend_track
+  | "frontend.header"  => run frontend_header
   | "frontend.refactor" => run frontend_refactor
   | cmd =>
     let error: Protocol.InteractionError :=
@@ -601,9 +640,13 @@ def execute (command : Protocol.Command) : MainM Json := do
     let id ← newGoalState goalState
     return { id }
   frontend_track (args : Protocol.FrontendTrack) : EMainM Protocol.FrontendTrackResult := do
-    let env ← getEnv
+    let env ← if args.reuseHeader?.getD false then do
+        let .some env := (← getMainState).headerEnv?
+          | Protocol.throw $ errorI "frontend" "No imported header environment"
+        pure env
+      else getEnv
     let collectOne (source : String) : IO _ := do
-      let (context, state) ← do Frontend.createContextStateFromFile source (env? := env)
+      let (context, state) ← Frontend.createContextStateFromFile source (env? := env)
       let m := Frontend.collectEndState
       m.run { } |>.run context |>.run' state
     let srcState ← collectOne args.src

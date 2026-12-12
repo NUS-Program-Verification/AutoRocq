@@ -1,7 +1,7 @@
 """
 Data structuers for expressions and goals
 """
-from pantograph.message import Message
+from .message import Message
 
 from dataclasses import dataclass, field
 from enum import Enum

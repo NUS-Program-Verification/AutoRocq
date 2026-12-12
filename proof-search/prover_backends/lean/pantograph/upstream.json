@@ -1,0 +1,13 @@
+{
+  "python": {
+    "repository": "https://github.com/stanford-centaur/PyPantograph",
+    "revision": "a098035e29f7910a627b8440145b51246ec38484",
+    "version": "0.3.19"
+  },
+  "lean": {
+    "repository": "https://github.com/leanprover/Pantograph",
+    "revision": "6479c9bb8ce67e94b24ffba57f59633b3da9b344",
+    "version": "0.3.20"
+  },
+  "version": "0.3.20/v4.35.0"
+}

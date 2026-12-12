@@ -123,6 +123,13 @@ def goalPrint (state: GoalState) (rootExpr: Bool) (parentExprs: Bool)
   state.restoreMetaM
 
   let rootExpr? := state.rootExpr?
+  let unassignedGoals ← if rootExpr && goals then do
+      let pending ← Meta.getMVars (.mvar state.root)
+      let .ok resumed := state.resume pending.toList | pure #[]
+      goalSerialize resumed options
+    else pure #[]
+  let extraMVarHasSorry := extraMVars.map fun name =>
+    state.getMVarEAssignment ⟨name⟩ |>.map (·.hasSorry) |>.getD false
   let root? ← if rootExpr then
       rootExpr?.mapM λ expr => state.withRootContext do
         serializeExpression options (← instantiateAll expr)
@@ -151,6 +158,8 @@ def goalPrint (state: GoalState) (rootExpr: Bool) (parentExprs: Bool)
     parentExprs?,
     goals,
     extraMVars,
+    extraMVarHasSorry,
+    unassignedGoals,
     rootHasSorry := rootExpr?.map (·.hasSorry) |>.getD false,
     rootHasUnsafe := rootExpr?.map (env.hasUnsafe ·) |>.getD false,
     rootHasMVar := rootExpr?.map (·.hasExprMVar) |>.getD false,

@@ -206,10 +206,10 @@ protected def GoalState.getMVarEAssignment (goalState: GoalState) (mvarId: MVarI
   return expr
 @[export pantograph_goal_state_parent_exprs]
 protected def GoalState.parentExprs (state : GoalState) : List (Except Fragment Expr) :=
-  state.parentMVars.map λ goal => match state.getMVarEAssignment goal with
-    | .some e => .ok e
-    -- A parent goal which is not assigned must have a fragment
-    | .none => .error state.fragments[goal]!
+  state.parentMVars.filterMap λ goal => match state.getMVarEAssignment goal with
+    | .some e => .some (.ok e)
+    -- A tactic can drop an unassigned goal without creating a fragment.
+    | .none => state.fragments[goal]?.map Except.error
 @[always_inline]
 protected def GoalState.hasUniqueParent (state : GoalState) : Bool :=
   state.parentMVars.length == 1

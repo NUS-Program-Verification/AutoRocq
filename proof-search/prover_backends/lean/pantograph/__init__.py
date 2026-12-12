@@ -1,1 +1,1 @@
-from pantograph.server import Server
+from .server import Server

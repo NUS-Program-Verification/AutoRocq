@@ -1,5 +1,5 @@
-from pantograph.message import Severity, Message
-from pantograph.expr import GoalState
+from .message import Severity, Message
+from .expr import GoalState
 
 from typing import Optional, Tuple
 from dataclasses import dataclass, field

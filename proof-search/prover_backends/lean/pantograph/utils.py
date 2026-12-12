@@ -30,10 +30,10 @@ async def check_output(*args, **kwargs):
         return stdout_data
 
 def _get_proc_cwd():
-    return Path(__file__).parent
+    return Path(__file__).parent / "_native"
 
 def _get_proc_path():
-    return _get_proc_cwd() / "pantograph-repl"
+    return _get_proc_cwd() / ".lake" / "build" / "bin" / "repl"
 
 async def get_lean_path_async(project_path):
     """

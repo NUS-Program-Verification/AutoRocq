@@ -362,6 +362,10 @@ structure GoalPrintResult where
   parentExprs?: Option (List (Option Expression)) := .none
   goals: Array Goal := #[]
   extraMVars: Array Expression := #[]
+  -- Flags follow the requested extraMVars order, including assigned goals.
+  extraMVarHasSorry: Array Bool := #[]
+  -- Root-reachable obligations, including goals removed from the tactic frontier.
+  unassignedGoals: Array Goal := #[]
 
   rootHasSorry : Bool := false
   rootHasUnsafe : Bool := false
@@ -392,7 +396,19 @@ structure GoalLoadResult where
   deriving ToJson
 
 /-- Executes the Lean compiler on a single file -/
+structure FrontendHeader where
+  file : String
+  deriving FromJson
+structure FrontendHeaderResult where
+  imports : Array Name
+  headerEnd : Nat
+  messages : Array Lean.SerialMessage
+  deriving ToJson
+
 structure FrontendProcess where
+  -- The caller removes the header; declarations start from the cached import environment.
+  reuseHeader? : Option Bool := .none
+  collectSorrys? : Option Bool := .none
   -- At least one of these two must be supplied
   fileName?: Option String := .none
   file?: Option String := .none
@@ -415,6 +431,10 @@ structure InvokedTactic where
   deriving ToJson
 
 structure CompilationUnit where
+  goalStateId? : Option Nat := .none
+  goals : Array Goal := #[]
+  goalSrcBoundaries : List (Nat × Nat) := []
+  sorryIsTactic : List Bool := []
   -- String boundaries of compilation units
   boundary: (Nat × Nat)
   messages: Array Lean.SerialMessage := #[]
@@ -454,6 +474,7 @@ structure FrontendDistilResult where
   deriving ToJson
 
 structure FrontendTrack where
+  reuseHeader? : Option Bool := .none
   src : String
   dst : String
   deriving FromJson

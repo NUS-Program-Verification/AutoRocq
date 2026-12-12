@@ -1,6 +1,7 @@
+from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Self
+from typing import Optional
 
 class Severity(Enum):
     INFORMATION = 1
@@ -20,7 +21,7 @@ class Position:
     column: int
 
     @staticmethod
-    def parse(d: Optional[dict]) -> Optional[Self]:
+    def parse(d: Optional[dict]) -> Optional[Position]:
         if d is None:
             return None
         return Position(line=d["line"], column=d["column"])
@@ -34,7 +35,7 @@ class Message:
     kind: Optional[str] = None
 
     @staticmethod
-    def parse(d: dict) -> Self:
+    def parse(d: dict) -> Message:
         kind = None if d["kind"] == "[anonymous]" else d["kind"]
         return Message(
             severity=Severity[d["severity"].upper()],
