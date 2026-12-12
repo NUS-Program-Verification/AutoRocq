@@ -2,7 +2,7 @@ import os
 import json
 from pathlib import Path
 from typing import List, Dict, Any, Optional
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from datetime import datetime
 from utils.logger import setup_logger
 from utils.text_utils import calculate_similarity, calculate_text_similarity
@@ -374,16 +374,6 @@ class TacticHistoryManager:
             self.logger.error(f"Error rebuilding signature set: {e}")
             self._tactic_signatures = set()
 
-    def clear_history(self):
-        """Clear all history entries and signature sets."""
-        try:
-            self.entries = []
-            self._tactic_signatures = set()
-            self.logger.info("Cleared all history entries")
-            
-        except Exception as e:
-            self.logger.error(f"Error clearing history: {e}")
-
     def get_statistics(self) -> Dict[str, Any]:
         """Get statistics about the tactic history."""
         if not self.entries:
@@ -495,98 +485,4 @@ class TacticHistoryManager:
             
         except Exception as e:
             self.logger.error(f"❌ Error finding similar history: {e}")
-            return []
-        
-    def get_recent_tactics(self, limit: int = 100) -> List[Dict[str, Any]]:
-        """Get recent successful tactics from history.
-        
-        Args:
-            limit: Maximum number of recent entries to return
-            
-        Returns:
-            List of dictionaries containing tactic history data
-        """
-        try:
-            if not self.entries:
-                self.logger.debug(f"🔍 No history entries available")
-                return []
-            
-            # Get the most recent entries (last 'limit' entries)
-            recent_entries = self.entries[-limit:] if len(self.entries) > limit else self.entries
-            
-            # Convert TacticHistoryEntry objects to dictionaries
-            result = []
-            for entry in recent_entries:
-                try:
-                    entry_dict = {
-                        'tactic': entry.tactic,
-                        'goals_before': entry.goals_before,
-                        'goals_after': entry.goals_after,
-                        'hypotheses_before': entry.hypotheses_before,
-                        'hypotheses_after': entry.hypotheses_after,
-                        'theorem_name': entry.theorem_name,
-                        'timestamp': entry.timestamp.isoformat() if hasattr(entry.timestamp, 'isoformat') else str(entry.timestamp),
-                        'step_number': entry.step_number
-                    }
-                    result.append(entry_dict)
-                    
-                except Exception as entry_error:
-                    self.logger.warning(f"⚠️ Error converting entry to dict: {entry_error}")
-                    continue
-            
-            self.logger.debug(f"🔍 Retrieved {len(result)} recent tactics from history (limit: {limit})")
-            return result
-            
-        except Exception as e:
-            self.logger.error(f"❌ Error getting recent tactics: {e}")
-            return []
-    
-    def get_tactics_for_theorem(self, theorem_name: str, limit: int = 50) -> List[Dict[str, Any]]:
-        """Get tactics specific to a theorem.
-        
-        Args:
-            theorem_name: Name of the theorem to filter by
-            limit: Maximum number of entries to return
-            
-        Returns:
-            List of dictionaries containing tactic history data for the theorem
-        """
-        try:
-            if not self.entries or not theorem_name:
-                return []
-            
-            # Filter entries by theorem name
-            theorem_entries = [
-                entry for entry in self.entries 
-                if entry.theorem_name == theorem_name
-            ]
-            
-            # Get the most recent entries for this theorem
-            recent_entries = theorem_entries[-limit:] if len(theorem_entries) > limit else theorem_entries
-            
-            # Convert to dictionaries
-            result = []
-            for entry in recent_entries:
-                try:
-                    entry_dict = {
-                        'tactic': entry.tactic,
-                        'goals_before': entry.goals_before,
-                        'goals_after': entry.goals_after,
-                        'hypotheses_before': entry.hypotheses_before,
-                        'hypotheses_after': entry.hypotheses_after,
-                        'theorem_name': entry.theorem_name,
-                        'timestamp': entry.timestamp.isoformat() if hasattr(entry.timestamp, 'isoformat') else str(entry.timestamp),
-                        'step_number': entry.step_number
-                    }
-                    result.append(entry_dict)
-                    
-                except Exception as entry_error:
-                    self.logger.warning(f"⚠️ Error converting theorem entry to dict: {entry_error}")
-                    continue
-            
-            self.logger.debug(f"🔍 Retrieved {len(result)} tactics for theorem '{theorem_name}' (limit: {limit})")
-            return result
-            
-        except Exception as e:
-            self.logger.error(f"❌ Error getting tactics for theorem: {e}")
             return []

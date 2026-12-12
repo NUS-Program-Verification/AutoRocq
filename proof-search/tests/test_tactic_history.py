@@ -9,13 +9,9 @@ Retrieval (get_similar_history) has its own file, test_get_similar_history.py.
 """
 
 import json
-import sys
-from pathlib import Path
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from agent.history_recorder import TacticHistoryEntry, TacticHistoryManager
 from prover_backends.rocq.backend import RocqBackend
@@ -31,7 +27,6 @@ def manager(tmp_path, history_backend):
 def test_a_new_manager_starts_empty(manager):
     assert manager.entries == []
     assert manager.get_statistics() == {"total_entries": 0}
-    assert manager.get_recent_tactics() == []
 
 
 def test_added_tactics_survive_a_save_and_reload(tmp_path, history_backend):
@@ -99,45 +94,6 @@ def test_only_an_exact_repeat_counts_as_a_duplicate(manager):
     assert stats["unique_signatures"] == 4
     assert stats["theorems_covered"] == 2
     assert stats["unique_tactics"] == 2, stats["most_common_tactics"]
-
-
-def test_lookups_filter_and_order_the_entries(manager):
-    for i, theorem in enumerate(["alpha", "beta", "alpha"], start=1):
-        manager.add_successful_tactic(
-            tactic=f"tactic_{i}.",
-            goals_before=f"goal before {i}",
-            goals_after=f"goal after {i}",
-            theorem_name=theorem,
-            step_number=i,
-        )
-
-    alpha = manager.get_tactics_for_theorem("alpha")
-    assert [e["tactic"] for e in alpha] == ["tactic_1.", "tactic_3."]
-    assert manager.get_tactics_for_theorem("gamma") == []
-    assert manager.get_tactics_for_theorem("") == []
-
-    recent = manager.get_recent_tactics(limit=2)
-    assert [e["tactic"] for e in recent] == ["tactic_2.", "tactic_3."]
-    assert set(recent[0]) >= {"tactic", "goals_before", "goals_after", "theorem_name"}
-
-
-def test_clear_history_is_in_memory_until_saved(tmp_path, history_backend):
-    history_file = tmp_path / "tactic_history.json"
-    manager = TacticHistoryManager(str(history_file), backend=history_backend)
-    manager.add_successful_tactic(
-        tactic="lia.", goals_before="0 <= n", goals_after="", theorem_name="t"
-    )
-    manager.save_history()
-
-    manager.clear_history()
-
-    assert manager.entries == []
-    # clear_history() drops the entries and the signatures; it does not write.
-    assert len(json.loads(history_file.read_text())["entries"]) == 1
-
-    manager.save_history()
-    assert json.loads(history_file.read_text())["entries"] == []
-    assert TacticHistoryManager(str(history_file), backend=history_backend).entries == []
 
 
 def test_a_corrupt_history_file_does_not_take_the_manager_down(tmp_path, history_backend):

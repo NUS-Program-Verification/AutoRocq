@@ -1,16 +1,12 @@
-#!/usr/bin/env python3
 import os
-import sys
 from pathlib import Path
 from datetime import datetime
 import time
-from typing import List, Dict, Any
+from typing import List
 
 import pytest
 
-# Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from tests.test_utils import create_coq_interface
 from prover_backends.rocq.backend import RocqBackend
@@ -23,13 +19,7 @@ from utils.config import ProofAgentConfig
 benchmark_folder = PROJECT_ROOT.parent / "AutoRocq-bench" / "benchmarks" / "svcomp"
 lemmas_txt = PROJECT_ROOT.parent / "AutoRocq-bench" / "benchmarks" / "svcomp-ablation.txt"
 
-# Accept config file as a command-line argument
-if len(sys.argv) > 1 and sys.argv[1].endswith(".json"):
-    print(f"Using config file from command line: {sys.argv[1]}")
-    config_file = Path(sys.argv[1])
-else:
-    print("Using default config file")
-    config_file = PROJECT_ROOT / "configs" / "default_config.json"
+config_file = PROJECT_ROOT / "configs" / "default_config.json"
 
 def clean_proof_file(file_path):
     """Clean the proof file by removing everything after 'Proof.' and adding fresh 'Proof.'"""

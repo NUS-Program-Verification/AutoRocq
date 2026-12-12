@@ -219,9 +219,7 @@ def initialize_components(args, config: ProofAgentConfig, logger) -> Dict[str, A
             enable_error_feedback=config.enable_error_feedback,
             enable_automation=config.enable_hammer,
             max_context_search=config.max_context_search,
-            history_file=str(history_file),
             output_dir=config.output_dir,
-            interactive=config.interactive
         )
         
         return {
@@ -292,19 +290,7 @@ def cleanup_components(components: Dict[str, Any], logger):
                 logger.warning("Prover interface close timed out")
             except Exception as e:
                 logger.warning(f"Error closing prover interface: {e}")
-        
-        # Reset other components quickly
-        for name, component in components.items():
-            if name in ["interface", "backend", "controller"]:
-                continue
-            if hasattr(component, 'reset'):
-                try:
-                    with timeout_context(1):
-                        component.reset()
-                        logger.debug(f"Reset component: {name}")
-                except:
-                    logger.warning(f"Failed to reset {name}")
-                
+
     except Exception as e:
         logger.error(f"Critical error during cleanup: {e}")
     finally:

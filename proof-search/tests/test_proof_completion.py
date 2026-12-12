@@ -1,10 +1,4 @@
-import sys
-from pathlib import Path
-
 import pytest
-
-PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from tests.test_utils import temp_example_copy, create_coq_interface
 
@@ -75,7 +69,7 @@ def test_is_ready_for_qed_predicts_without_acting(coq):
 def test_completion_uses_the_structured_goal_state(coq, monkeypatch):
     monkeypatch.setattr(coq, "get_goal_str", lambda: "No more goals.")
 
-    assert coq.has_open_goals()
+    assert coq.get_goal_state().goals
     assert not coq.is_ready_for_qed()
     assert not coq.is_proof_complete()
 

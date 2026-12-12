@@ -3,13 +3,11 @@ get_subgoals(): the structured view of the proof state that ProofController
 diffs to decide how the proof tree branches.
 """
 
-import sys
 from pathlib import Path
 
 import pytest
 
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from tests.test_utils import configure_test_library, temp_example_copy
 from utils.config import ProofAgentConfig
@@ -27,8 +25,9 @@ def _shared_coq(coq_factory):
 
 @pytest.fixture
 def coq(_shared_coq):
+    start = _shared_coq.checkpoint()
     yield _shared_coq
-    assert _shared_coq.reset_by_step(1), _shared_coq.get_last_error()
+    _shared_coq.restore(start)
 
 
 @pytest.fixture
@@ -38,9 +37,8 @@ def introduced_coq(coq):
 
 
 def test_the_opening_state_is_one_goal_with_no_hypotheses(coq):
-    status = coq.get_proof_status()
-    assert status["has_proof"], status
-    assert status["proof_steps"] == 1, "load() left more than 'Proof.'"
+    assert coq.has_active_proof()
+    assert coq.get_step_count() == 0, "load() left steps after 'Proof.'"
 
     subgoals = coq.get_subgoals()
     assert len(subgoals) == 1, f"expected a single goal, got {len(subgoals)}"

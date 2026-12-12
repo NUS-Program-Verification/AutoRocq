@@ -95,14 +95,6 @@ class ScratchProof:
             except OSError as e:
                 self._log(f"⚠️ Could not remove generated _CoqProject: {e}")
 
-    def __enter__(self) -> "ScratchProof":
-        self.open()
-        return self
-
-    def __exit__(self, *exc) -> bool:
-        self.close()
-        return False
-
     def _log(self, message: str) -> None:
         if self.logger:
             self.logger.info(message)

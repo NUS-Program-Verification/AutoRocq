@@ -75,18 +75,17 @@ class ProofRecorder:
             # Don't clear existing records on error - keep what we have
             pass
 
-    def start_proof_recording(self, proof_file=None, theorem_name: str = None, metadata: Dict[str, Any] = None,
-                              proof_file_path: str = None):
+    def start_proof_recording(self, proof_file_path: str, theorem_name: str = None,
+                              metadata: Dict[str, Any] = None):
         """
         Start recording a new proof attempt.
-        
+
         Args:
-            proof_file: Path to the proof file
+            proof_file_path: The original source path. Proofs run on a scratch copy
+                with a generated name; records are grouped by file, so they must
+                carry the original path.
             theorem_name: Name of the theorem being proved
             metadata: Additional metadata to record
-            proof_file_path: Name to record instead of proof_file.path. Proofs run
-                on a scratch copy with a generated name; records are grouped by
-                file, so they must carry the original path.
         """
         try:
             # End any active recording first
@@ -98,8 +97,8 @@ class ProofRecorder:
          
             self.active_proof = {
                 'session_id': self.current_session_id,
-                'proof_file': proof_file_path or proof_file.path,
-                'proof_file_full_path': proof_file_path or proof_file.path,
+                'proof_file': proof_file_path,
+                'proof_file_full_path': proof_file_path,
                 'theorem_name': theorem_name or 'unnamed',
                 'start_time': datetime.now().isoformat(),
                 'metadata': metadata or {},
@@ -177,8 +176,7 @@ class ProofRecorder:
                               successful_tactics: int = None,
                               failed_tactics: int = None, 
                               query_commands: int = None,
-                              total_steps: int = None,
-                              steps_to_completion: int = None):
+                              total_steps: int = None):
         """
         Update the current proof statistics.
         
@@ -187,7 +185,6 @@ class ProofRecorder:
             failed_tactics: Number of failed tactics
             query_commands: Number of query commands
             total_steps: Total number of steps taken
-            steps_to_completion: Number of steps needed to complete the proof (only for successful proofs)
         """
         try:
             if not self.active_proof:
@@ -202,8 +199,6 @@ class ProofRecorder:
                 self.active_proof['query_commands'] = query_commands
             if total_steps is not None:
                 self.active_proof['total_steps'] = total_steps
-            if steps_to_completion is not None:
-                self.active_proof['steps_to_completion'] = steps_to_completion
                         
         except Exception as e:
             self.logger.error(f"❌ Failed to update proof statistics: {e}")
@@ -331,15 +326,10 @@ class ProofRecorder:
         self.logger.info(f"   • Tactic success rate: {success_rate:.1f}%")
         self.logger.info(f"{'='*60}")
 
-    def save_records(self, custom_filename: str = None):
-        """
-        Save all proof records to JSON and Excel files in append mode.
-     
-        Args:
-            custom_filename: Custom filename prefix (without extension)
-        """
+    def save_records(self):
+        """Save all proof records to JSON and Excel files in append mode."""
         try:
-            base_filename = custom_filename or f"proof_statistics"
+            base_filename = "proof_statistics"
             
             # ← APPEND MODE: Load existing data first, then append new records
             json_file = self.output_dir / f"{base_filename}.json"
@@ -662,30 +652,6 @@ class ProofRecorder:
         return list(session_breakdown.values())
 
 
-    def get_statistics(self) -> Dict[str, Any]:
-        """Get current statistics summary."""
-        return {
-            'total_records': len(self.proof_records),
-            'active_proof': self.active_proof is not None,
-            'session_id': self.current_session_id,
-            'summary': self._generate_summary_statistics_for_records(self.proof_records) if self.proof_records else {}
-        }
-
-
-    def add_metadata_to_active_proof(self, key: str, value: Any):
-        """Add metadata to the currently active proof."""
-        try:
-            if self.active_proof:
-                if 'metadata' not in self.active_proof:
-                    self.active_proof['metadata'] = {}
-                self.active_proof['metadata'][key] = value
-                self.logger.debug(f"📝 Added metadata to active proof: {key} = {value}")
-            else:
-                self.logger.warning(f"⚠️  No active proof to add metadata to")
-        except Exception as e:
-            self.logger.error(f"❌ Failed to add metadata: {e}")
-
-
 # Common handling of record
 
 
@@ -725,34 +691,3 @@ def _record_to_base_row(record: Dict[str, Any]) -> Dict[str, Any]:
 def create_proof_recorder(output_dir: str = "data/statistics", auto_save: bool = True) -> ProofRecorder:
     """Create a new ProofRecorder instance."""
     return ProofRecorder(output_dir=output_dir, auto_save=auto_save)
-
-def format_time_duration(seconds: float) -> str:
-    """Format time duration in a human-readable format."""
-    if seconds < 60:
-        return f"{seconds:.2f}s"
-    elif seconds < 3600:
-        minutes = int(seconds // 60)
-        remaining_seconds = seconds % 60
-        return f"{minutes}m {remaining_seconds:.1f}s"
-    else:
-        hours = int(seconds // 3600)
-        remaining_minutes = int((seconds % 3600) // 60)
-        remaining_seconds = seconds % 60
-        return f"{hours}h {remaining_minutes}m {remaining_seconds:.0f}s"
-
-def export_records_to_csv(recorder: ProofRecorder, output_file: str):
-    """Export proof records to CSV format."""
-    try:
-        df_data = []
-        for record in recorder.proof_records:
-            row = _record_to_base_row(record)
-            # Add list fields for CSV
-            row['successful_tactics_list'] = "; ".join(record.get('successful_tactics_list', []))
-            row['query_commands_list'] = "; ".join(record.get('query_commands_list', []))
-            df_data.append(row)
-
-        df = pd.DataFrame(df_data)
-        df.to_csv(output_file, index=False)
-
-    except Exception as e:
-        print(f"Failed to export to CSV: {e}")

@@ -1,17 +1,13 @@
-#!/usr/bin/env python3
 """
 Test script to visualize proof tree evolution step by step.
 Uses ProofController._apply_tactic() which maintains the proof tree automatically.
 """
 
-import sys
 from pathlib import Path
 
 import pytest
 
-# Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from prover_backends.rocq.backend import RocqBackend
 from agent.context_manager import ContextManager
@@ -211,24 +207,3 @@ def test_proof_tree_evolution():
     finally:
         coq_interface.close()
         print("\n✅ RocqInterface closed")
-
-
-if __name__ == "__main__":
-    print("🚀 Proof Tree Step-by-Step Visualization Test")
-    print("   Using ProofController._apply_tactic() to maintain proof tree")
-    print("=" * 80)
-    
-    test_proof_tree_evolution()
-    success = True
-    
-    print("\n" + "=" * 80)
-    if success:
-        print("🎉 TEST PASSED!")
-        print("✅ Examined all tactics successfully")
-        print("✅ Proof tree maintained automatically by ProofController._apply_tactic()")
-    else:
-        print("❌ TEST FAILED!")
-    
-    print("=" * 80)
-    
-    sys.exit(0 if success else 1)

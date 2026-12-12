@@ -1,18 +1,14 @@
-import sys
 from pathlib import Path
 
 import pytest
 
-# Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from utils.config import ProofAgentConfig
 from tests.test_utils import (
     create_coq_interface,
     configure_test_library,
     reset_coq_file_to_admitted,
-    restore_coq_file_from_backup,
     temp_example_copy,
 )
 
@@ -104,12 +100,8 @@ def test_proof_with_correct_tactics():
             print("✅ Cleaned file loaded successfully")
             
             # Get proof status using agent API after loading cleaned file
-            status = coq_interface.get_proof_status()
-            print(f"📊 Proof status after cleaning: loaded={status.get('has_proof')}, steps={status.get('proof_steps')}")
-            
-            assert status.get("has_proof", False), status
-            
-            print(f"🎯 Working on clean proof with {status['proof_steps']} initial steps")
+            assert coq_interface.has_active_proof()
+            print(f"🎯 Working on clean proof with {coq_interface.get_step_count()} initial steps")
             
             # Show initial state after cleaning
             print("\n" + "="*60)
@@ -194,18 +186,3 @@ def test_proof_with_correct_tactics():
             
     except Exception as e:
         pytest.fail(f"scripted SV-COMP proof failed: {e}")
-
-if __name__ == "__main__":
-    print("=" * 70)
-    print("🧪 Proof Search Agent SV-COMP Testing (Config-Based with File Cleaning)")
-    print("=" * 70)
-    
-    # Check if config file exists
-    if not config_file.exists():
-        print(f"❌ Config file not found: {config_file}")
-        print("💡 Please create the config file with library_paths configuration")
-        sys.exit(1)
-    
-    # Test proof with correct tactics using agent APIs and config
-    print("🧪 Testing proof with agent APIs using config file...")
-    test_proof_with_correct_tactics()

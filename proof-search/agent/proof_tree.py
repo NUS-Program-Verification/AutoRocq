@@ -1,5 +1,5 @@
 import json
-from typing import List, Optional, Dict, Any
+from typing import Optional, Dict, Any
 from graphviz import Digraph
 from prover_backends.types import Goal
 from utils.logger import setup_logger
@@ -14,10 +14,7 @@ class ProofTreeNode:
         hypotheses_after: str,
         step_number: int,
         parent: 'ProofTreeNode' = None,
-        subgoal_index: Optional[int] = None,
-        status: str = "Applied",  # "Active", "Applied", "Proved"
-        node_type: str = "tactic",  # "tactic", "subgoal"
-        source: str = "agent"  # "agent" or "user"
+        status: str = "Applied",  # "Open", "Applied", "Proved"
     ):
         self.tactic = tactic
         self.goals_before = goals_before
@@ -27,45 +24,13 @@ class ProofTreeNode:
         self.step_number = step_number
         self.parent = parent
         self.children = []
-        self.subgoal_index = subgoal_index
         self.status = status
-        self.node_type = node_type  # "tactic" or "subgoal"
-        self.source = source  # "agent" or "user"
         self.goal_id = None
-        self.logger = setup_logger("ProofTreeNode")
-
-    def add_child(self, child: 'ProofTreeNode'):
-        self.children.append(child)
-
-    def is_leaf(self) -> bool:
-        """Check if this is a leaf node (no children)."""
-        return len(self.children) == 0
-
-    def is_subgoal_node(self) -> bool:
-        """Check if this is a subgoal intermediate node."""
-        return self.node_type == "subgoal"
-
-    def to_dict(self):
-        return {
-            'tactic': self.tactic,
-            'step_number': self.step_number,
-            'subgoal_index': self.subgoal_index,
-            'status': self.status,
-            'node_type': self.node_type,
-            'source': self.source,
-            'goals_before': self.goals_before,
-            'goals_after': self.goals_after if self.is_leaf() else "",  # Only show goals_after for leaf nodes
-            'hypotheses_before': self.hypotheses_before,
-            'hypotheses_after': self.hypotheses_after if self.is_leaf() else "",  # Only show hypotheses_after for leaf nodes
-            'children': [c.to_dict() for c in self.children]
-        }
-
 
 class ProofTree:
     def __init__(self):
         self.root = None
-        self.open_subgoals = []  # Stack of (subgoal_node, subgoal_index, subgoal_content)
-        self.active_node = None
+        self.open_subgoals = []  # Open goals' nodes, in prover goal order
         self.logger = setup_logger("ProofTree")
         # Live state is separate from immutable tactic snapshots.
         self.live_goals = {}
@@ -246,8 +211,7 @@ class ProofTree:
         replacement_subgoals: Optional[list] = None,
     ) -> Optional['ProofTreeNode']:
         """
-        Attach a tactic node to the correct open subgoal by comparing subgoal lists.
-        Works on the first goal in the ordered backend frontier.
+        Attach a tactic node to the open subgoal at target_index by comparing subgoal lists.
         """
         if not self.open_subgoals:
             self.logger.warning("No open subgoals to attach to")
@@ -318,11 +282,11 @@ class ProofTree:
 
     def delete_subtree_by_step_number(self, target_step_number: int) -> Dict[str, Any]:
         """
-        Delete all nodes with step_number >= target_step_number.
-        Rebuild open_subgoals by finding all leaf nodes with step_number < target_step_number.
+        Delete all nodes with step_number > target_step_number.
+        Rebuild open_subgoals from the leaves that remain.
         
         Args:
-            target_step_number: Step number to roll back to (exclusive)
+            target_step_number: Last step number to keep
         
         Returns:
             Dictionary with rollback information
@@ -335,7 +299,7 @@ class ProofTree:
         
         def delete_from_node(node: 'ProofTreeNode') -> bool:
             """
-            Recursively delete children with step_number >= target_step_number.
+            Recursively delete children with step_number > target_step_number.
             Returns True if this node should be kept, False if it should be deleted.
             """
             nonlocal deleted_count
@@ -388,7 +352,7 @@ class ProofTree:
                 raise TypeError(f"Expected ProofTreeNode but got {type(node)}")
         
         self.logger.info(
-            f"Deleted {deleted_count} nodes with step_number >= {target_step_number}"
+            f"Deleted {deleted_count} nodes with step_number > {target_step_number}"
         )
         self.logger.info(
             f"Rebuilt open_subgoals from leaf nodes: {old_open_count} -> {new_open_count}"
@@ -418,7 +382,6 @@ class ProofTree:
                 'hypotheses_before': node.hypotheses_before,
                 'hypotheses_after': node.hypotheses_after,
                 'status': node.status,
-                'subgoal_index': node.subgoal_index,
                 'children': [node_to_dict(child) for child in node.children]
             }
         
@@ -455,19 +418,11 @@ class ProofTree:
         def add_nodes_edges(node, parent_id=None):
             node_id = f"step_{node.step_number}_{id(node)}"
             
-            if node.is_subgoal_node():
-                # Subgoal intermediate node
-                label = f"subgoal {node.subgoal_index}"
-                color = "lightblue" if node.status == "Active" else "lightgreen" if node.status == "Proved" else "lightgray"
-                dot.node(node_id, label, style="filled", fillcolor=color, shape="box")
-            else:
-                # Tactic node
-                label = f"{node.step_number}: {node.tactic.strip()}"
-                if node.status:
-                    label += f" [{node.status.upper()}]"
-                
-                color = "yellow" if node.status == "Active" else "lightgreen" if node.status == "Proved" else "white"
-                dot.node(node_id, label, style="filled", fillcolor=color)
+            label = f"{node.step_number}: {node.tactic.strip()}"
+            if node.status:
+                label += f" [{node.status.upper()}]"
+            color = "lightgreen" if node.status == "Proved" else "white"
+            dot.node(node_id, label, style="filled", fillcolor=color)
             
             if parent_id:
                 dot.edge(parent_id, node_id)
@@ -505,39 +460,24 @@ class ProofTree:
             is_leaf = len(node.children) == 0
             conclusion, hypotheses = self.current_goal(node)
             
-            if node.is_subgoal_node():
-                label = f"subgoal {node.subgoal_index}"
-                if node.status:
-                    label += f" [{node.status.upper()}]"
-                lines.append(f"{indent}{label}")
-                
-                # For open leaf subgoals, show goal
-                if is_leaf and node.status != "Proved":
-                    if hypotheses.strip():
-                        lines.append(f"{indent}  Hypotheses:\n{hypotheses}")
-                    if conclusion.strip():
-                        lines.append(f"{indent}  {conclusion.strip()}")
-            else:
-                # Tactic node
-                label = f"{node.step_number}: {node.tactic.strip()}"
-                if node.status:
-                    label += f" [{node.status.upper()}]"
-                lines.append(f"{indent}{label}")
-                
-                # For ALL open leaf tactics, show the focused goal
-                if is_leaf and node.status != "Proved":
-                    goals_text = conclusion.strip()
-                    if hypotheses.strip():
-                        lines.append(f"{indent}  Hypotheses:\n{hypotheses}")
-                    
-                    if goals_text:
-                        lines.append(f"{indent}  Goals:")
-                        lines.append(f"{indent}  ")
-                        for line in goals_text.split('\n'):
-                            lines.append(f"{indent}  {line}")
-                    else:
-                        # Debug: no goals_after at all
-                        self.logger.warning(f"Node {node.step_number} ('{node.tactic}') has empty goals_after")
+            label = f"{node.step_number}: {node.tactic.strip()}"
+            if node.status:
+                label += f" [{node.status.upper()}]"
+            lines.append(f"{indent}{label}")
+
+            # For ALL open leaf tactics, show the focused goal
+            if is_leaf and node.status != "Proved":
+                goals_text = conclusion.strip()
+                if hypotheses.strip():
+                    lines.append(f"{indent}  Hypotheses:\n{hypotheses}")
+
+                if goals_text:
+                    lines.append(f"{indent}  Goals:")
+                    lines.append(f"{indent}  ")
+                    for line in goals_text.split('\n'):
+                        lines.append(f"{indent}  {line}")
+                else:
+                    self.logger.warning(f"Node {node.step_number} ('{node.tactic}') has empty goals_after")
             
             for child in node.children:
                 recurse(child, indent + "  ")
@@ -552,8 +492,7 @@ class ProofTree:
         """
         Return an indented text representation of the proof tree.
 
-        Each node is labelled with its tactic and a status annotation drawn
-        from the set {open, solved, failed}.  Satisfies T-2.1 and FR-2.2.
+        Each node is labelled with its tactic and its status (Open, Applied, or Proved).
         """
         if not self.root:
             return "Proof tree is empty."
@@ -561,74 +500,10 @@ class ProofTree:
         lines = []
 
         def _walk(node: "ProofTreeNode", indent: str = "") -> None:
-            label = node.tactic.strip() if not node.is_subgoal_node() else node.tactic
+            label = node.tactic.strip()
             lines.append(f"{indent}{label}  [{node.status}]")
             for child in node.children:
                 _walk(child, indent + "  ")
 
         _walk(self.root)
         return "\n".join(lines)
-
-    def save_debug_png(self, step_number: int, tactic: str, out_dir: str = ".", prefix: str = ""):
-        """
-        Save a PNG of the current proof tree for debugging after each tactic.
-        Leaf nodes (tactic or subgoal) will display the goal AND hypotheses that remain to be proved,
-        unless the node is proved, in which case the goal is hidden.
-        The filename will be step-{step_number}-{tactic}.png
-        """
-        from pathlib import Path
-        import re
-    
-        dot = Digraph(comment="Proof Tree", format="png")
-        if not self.root:
-            return
-    
-        def sanitize(s):
-            return re.sub(r'[^a-zA-Z0-9_\-]', '_', s)[:40]
-    
-        def add_nodes_edges(node, parent_id=None):
-            node_id = f"step_{node.step_number}_{id(node)}"
-            is_leaf = len(node.children) == 0
-            conclusion, hypotheses = self.current_goal(node)
-    
-            # Prepare label
-            if node.is_subgoal_node():
-                label = f"subgoal {node.subgoal_index}"
-                # For open leaf subgoals, include hypotheses AND goal
-                if is_leaf and node.status != "Proved":
-                    # Add hypotheses if available
-                    if hypotheses.strip():
-                        label += f"\nHYPOTHESES:\n{hypotheses.strip()[:200]}"
-                    # Add goal
-                    if conclusion.strip():
-                        label += f"\nGOAL:\n{conclusion.strip()[:120]}"
-                color = "lightblue" if node.status == "Active" else "lightgreen" if node.status == "Proved" else "lightgray"
-                dot.node(node_id, label, style="filled", fillcolor=color, shape="box")
-            else:
-                label = f"{node.step_number}: {node.tactic.strip()}"
-                if node.status:
-                    label += f" [{node.status.upper()}]"
-                # For open leaf tactics, show goal only (hypotheses are in parent subgoal)
-                if is_leaf and node.status != "Proved" and conclusion.strip():
-                    label += f"\nGOAL:\n{conclusion.strip()[:120]}"
-                    if hypotheses.strip():
-                        label += f"\nHYPOTHESES:\n{hypotheses.strip()[:200]}"
-                color = "yellow" if node.status == "Active" else "lightgreen" if node.status == "Proved" else "white"
-                dot.node(node_id, label, style="filled", fillcolor=color)
-    
-            if parent_id:
-                dot.edge(parent_id, node_id)
-    
-            for child in node.children:
-                add_nodes_edges(child, node_id)
-    
-        add_nodes_edges(self.root)
-    
-        safe_tactic = sanitize(tactic)
-        out_path = Path(out_dir)
-        out_path.mkdir(parents=True, exist_ok=True)
-        filename = f"{prefix}step-{step_number}-{safe_tactic}"
-        full_path = out_path / filename
-        dot.render(str(full_path), view=False, cleanup=True)
-        
-        return str(full_path) + ".png"

@@ -1,12 +1,10 @@
 """Parsing, ranking, and query dispatch against live Rocq search results."""
 
-import sys
 from pathlib import Path
 
 import pytest
 
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from prover_backends.rocq.backend import RocqBackend
 from prover_backends.rocq.search import ResultReducer

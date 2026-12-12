@@ -78,7 +78,6 @@ def setup_logger(
     
     # File handler with ANSI stripping
     if log_file:
-        # Ensure .txt extension
         log_file = str(Path(log_file))
         
         file_handler = logging.FileHandler(log_file, mode='a', encoding='utf-8')
@@ -94,39 +93,3 @@ def setup_logger(
         logger.addHandler(console_handler)
     
     return logger
-
-
-class ProofLogger:
-    """Context manager for proof-specific logging."""
-    
-    def __init__(self, theorem_name: str, log_dir: str = "logs"):
-        self.theorem_name = theorem_name
-        self.log_dir = Path(log_dir)
-        self.log_file = None
-        self.logger = None
-        
-    def __enter__(self):
-        # Create log file for this proof session
-        self.log_dir.mkdir(exist_ok=True)
-        self.log_file = self.log_dir / f"{self.theorem_name}_{self._timestamp()}.log"
-        
-        self.logger = setup_logger(
-            name=f"proof_{self.theorem_name}",
-            log_file=str(self.log_file),
-            console_output=True
-        )
-        
-        self.logger.info(f"Starting proof session for theorem: {self.theorem_name}")
-        return self.logger
-        
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        if self.logger:
-            if exc_type:
-                self.logger.error(f"Proof session ended with error: {exc_val}")
-            else:
-                self.logger.info(f"Proof session completed for theorem: {self.theorem_name}")
-    
-    def _timestamp(self) -> str:
-        """Generate timestamp for log file."""
-        from datetime import datetime
-        return datetime.now().strftime("%Y%m%d_%H%M%S")

@@ -4,13 +4,9 @@ tests/test_utils, covering the reset/pop-terminator path the agent uses before
 it starts proving.
 """
 
-import sys
-from pathlib import Path
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from tests.test_utils import (
     create_proof_file,

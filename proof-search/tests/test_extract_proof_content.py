@@ -1,6 +1,5 @@
 """Parsed Rocq dependencies determine the proof context shown to the LLM."""
 
-import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -8,7 +7,6 @@ import pytest
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from tests.test_utils import (
     configure_test_library, create_coq_interface, create_proof_file, temp_example_copy,

@@ -40,7 +40,7 @@ def branch(case):
 def controller_for(case, tmp_path):
     history = str(tmp_path / "history.json")
     context = ContextManager(case.backend, history_file=history, enable_caching=False)
-    controller = ProofController(case.backend, context, history_file=history,
+    controller = ProofController(case.backend, context,
                                  enable_recording=False, output_dir=str(tmp_path))
     assert controller._init_proof_session("contract")
     return controller

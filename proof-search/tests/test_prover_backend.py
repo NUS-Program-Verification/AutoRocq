@@ -145,7 +145,7 @@ def controller_for(tmp_path):
     backend = ToyBackend(tmp_path / "proof.toy")
     history = str(tmp_path / "history.json")
     context = ContextManager(backend, history_file=history, enable_caching=False)
-    controller = ProofController(backend, context, history_file=history,
+    controller = ProofController(backend, context,
                                  enable_recording=False, output_dir=str(tmp_path))
     assert controller._init_proof_session("toy")
     return controller, backend
