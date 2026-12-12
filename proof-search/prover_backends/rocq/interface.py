@@ -41,7 +41,6 @@ class RocqInterface:
 
         """
         self._checkpoints = []
-        self._restart_checkpoints = None
         self.logger = setup_logger("RocqInterface")
 
         if workspace is not None and not os.path.isabs(workspace):
@@ -196,12 +195,12 @@ class RocqInterface:
     def _validate_library_path(lib_path: str, lib_name: str):
         if not os.path.exists(lib_path):
             raise FileNotFoundError(
-                f"Configured Coq library path for '{lib_name}' does not exist: "
+                f"Configured Rocq library path for '{lib_name}' does not exist: "
                 f"{lib_path}"
             )
         if not os.path.isdir(lib_path):
             raise NotADirectoryError(
-                f"Configured Coq library path for '{lib_name}' is not a directory: "
+                f"Configured Rocq library path for '{lib_name}' is not a directory: "
                 f"{lib_path}"
             )
 
@@ -243,14 +242,12 @@ class RocqInterface:
             raise
 
     def load(self):
-        """Open the Coq file, run it, and set up for proof replay."""
-        checkpoints = self._restart_checkpoints
-        self._restart_checkpoints = None
+        """Open the Rocq file, run it, and set up for proof replay."""
         try:
             self._close_session()
             self._checkpoints = []
             self._invalidate_cached_goal_state()
-            self.logger.info(f"Loading Coq file: {self.file_path}")
+            self.logger.info(f"Loading Rocq file: {self.file_path}")
             
             # Create ProofFile with workspace and timeout
             self.proof_file = ProofFile(
@@ -273,12 +270,7 @@ class RocqInterface:
                 self.proof_file.pop_step(self.proof)
                 self.logger.debug("Removed 'Admitted.' to open proof for replay")
 
-            if checkpoints is not None:
-                if self._steps()[1] != tuple(node.command for node in checkpoints[1:]):
-                    raise RocqSessionDesync("Rocq history changed during restart")
-                self._checkpoints = checkpoints
-            else:
-                self._checkpoints = [_Checkpoint()] + [_Checkpoint(step.text) for step in self.proof.steps]
+            self._checkpoints = [_Checkpoint()] + [_Checkpoint(step.text) for step in self.proof.steps]
             self._invalidate_goal_caches()
             
             self.logger.info(f"Successfully loaded proof with {len(self.proof.steps)} initial steps")
@@ -307,16 +299,6 @@ class RocqInterface:
             self.logger.error(f"Error getting unproven proof: {e}")
             return None
     
-    def get_context_terms(self):
-        """Return all terms currently in the context."""
-        try:
-            if self.proof_file and self.proof_file.context:
-                return self.proof_file.context.terms
-            return {}
-        except Exception as e:
-            self.logger.error(f"Error getting context terms: {e}")
-            return {}
-
     def _goal_cache_state_key(self):
         proof = getattr(self, "proof", None) or self.get_unproven_proof()
         if not proof:
@@ -686,7 +668,7 @@ class RocqInterface:
         return None
     
     def get_last_error(self) -> str:
-        """Get the last error message from Coq operations."""
+        """Get the last error message from Rocq operations."""
         if self.last_error:
             return self.last_error
         return None
@@ -841,7 +823,7 @@ class RocqInterface:
     def clear_all_proof_scripts(self) -> bool:
         """
         Overwrite the .v file to remove all proof scripts, leaving only the statement 
-        and 'Proof.' for each proof, plus 'Admitted.' so Coq can parse.
+        and 'Proof.' for each proof, plus 'Admitted.' so Rocq can parse.
         """
         try:
             # Ensure file_path is a Path object
@@ -937,7 +919,7 @@ class RocqInterface:
         return re.sub(pattern, 'Top', text)
 
     def execute_query(self, query: str) -> Optional[str]:
-        """Run a Coq query, returning None and setting last_error on failure."""
+        """Run a Rocq query, returning None and setting last_error on failure."""
         try:
             self.last_error = None
             
@@ -1376,68 +1358,6 @@ class RocqInterface:
             import traceback
             traceback.print_exc()
             return []
-
-    def restart(self):
-        """
-        Restart the Coq server to clear memory and reset state.
-        Preserves the current file path and workspace configuration.
-        """
-        self._restart_checkpoints = None
-        try:
-            self.checkpoint()
-            self.logger.info("🔄 Restarting Coq server to clear memory...")
-            
-            # Save current configuration
-            current_file = self.file_path
-            current_workspace = getattr(self, 'workspace', None)
-            
-            # Close existing proof file (NOT self.proof which is a ProofTerm)
-            if self.proof_file:
-                self.proof_file.close()
-                self.proof_file = None
-            
-            # Clear the proof reference
-            self.proof = None
-            
-            # Small delay to ensure cleanup
-            import time
-            time.sleep(0.5)
-            
-            # Reinitialize with same configuration
-            if current_workspace:
-                self.proof_file = ProofFile(
-                    current_file,
-                    timeout=self.timeout,
-                    workspace=current_workspace,
-                    use_disk_cache=False
-                )
-            else:
-                self.proof_file = ProofFile(
-                    current_file,
-                    timeout=self.timeout,
-                    use_disk_cache=False
-                )
-            
-            # Run the proof file to restore to initial state
-            self.proof_file.run()
-            
-            # Get the unproven proof again
-            self.proof = self.get_unproven_proof()
-            if self._steps()[1] != tuple(node.command for node in self._checkpoints[1:]):
-                raise RocqSessionDesync("Rocq history changed during restart")
-            self._restart_checkpoints = self._checkpoints
-            self._invalidate_goal_caches()
-            
-            self.logger.info("✅ Coq server restarted successfully")
-            return True
-            
-        except Exception as e:
-            self._checkpoints = []
-            self.last_error = str(e)
-            self.logger.error(f"❌ Failed to restart Coq server: {e}")
-            import traceback
-            self.logger.error(traceback.format_exc())
-            return False
 
 def reduce_error_verbosity(error: str) -> str:
     """Reduce the verbosity of the of common error patterns."""

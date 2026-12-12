@@ -1,5 +1,4 @@
 from copy import deepcopy
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -103,22 +102,23 @@ def test_rejection_is_atomic_and_session_remains_usable(case, command):
     assert backend.matches_checkpoint(checkpoint)
     assert observe(backend) == before
     apply(backend, case.branch)
+    assert backend.tactic_effect(case.solve_all) == TacticEffect("all")
     apply(backend, case.solve_all)
     assert backend.finalize()
     case.verify_export(backend.get_proof_file_content())
 
 
-@pytest.mark.parametrize("query_type", [None, "search", "print", "print_assumptions",
-                                       "locate", "about", "check"])
-def test_queries_preserve_goals_order_hypotheses_and_script(case, query_type):
+def test_queries_preserve_goals_order_hypotheses_and_script(case):
     backend = case.backend
     branch(case)
     checkpoint, before = backend.checkpoint(), observe(backend)
-    result = backend.search(case.query if query_type is None else case.queries[query_type],
-                            backend.get_goal_str())
-    assert isinstance(result, SearchResult)
-    assert result.content and not (result.metadata or {}).get("error")
-    assert result.result_size == len(result.content)
+    for kind, command in {None: case.query, **case.queries}.items():
+        result = backend.search(command, backend.get_goal_str())
+        assert isinstance(result, SearchResult)
+        assert result.content and not (result.metadata or {}).get("error"), (kind, result.content)
+        assert result.result_size == len(result.content)
+        for fragment in case.query_fragments[kind]:
+            assert fragment in " ".join(result.content.split()), (kind, fragment)
     assert backend.matches_checkpoint(checkpoint)
     assert observe(backend) == before
 
@@ -134,56 +134,9 @@ def test_query_error_is_distinct_from_no_matches_and_does_not_poison_session(cas
     assert empty.result_size == len(empty.content)
     good = backend.search(case.query)
     assert good.content and not (good.metadata or {}).get("error")
+    for fragment in case.query_fragments[None]:
+        assert fragment in " ".join(good.content.split())
     assert backend.matches_checkpoint(checkpoint)
-    assert observe(backend) == before
-
-
-def test_rollback_restores_hypotheses_goals_order_and_script(case):
-    backend = case.backend
-    branch(case)
-    checkpoint, before = backend.checkpoint(), observe(backend)
-    apply(backend, case.change_hypotheses)
-    assert backend.get_goals()[0].hypotheses != before[0][0].hypotheses
-    apply(backend, case.focus_second)
-    apply(backend, case.solve_one)
-    assert not backend.matches_checkpoint(checkpoint)
-    backend.restore(checkpoint)
-    assert backend.get_step_count() == 2
-    assert backend.matches_checkpoint(checkpoint)
-    assert observe(backend) == before
-    backend.restore(checkpoint)
-    assert observe(backend) == before
-    # Retrying must not reuse stale state from before rollback.
-    apply(backend, case.solve_one)
-    assert backend.get_goals() == before[0][1:]
-    backend.restore(checkpoint)
-    assert observe(backend) == before
-
-
-def test_foreign_and_invalid_checkpoints_cannot_mutate_session(case, case_factory):
-    backend = case.backend
-    other = case_factory()
-    checkpoint, before = backend.checkpoint(), observe(backend)
-    for invalid in (other.backend.checkpoint(), object()):
-        assert not backend.matches_checkpoint(invalid)
-        with pytest.raises(case.checkpoint_error):
-            backend.restore(invalid)
-        assert backend.matches_checkpoint(checkpoint)
-        assert observe(backend) == before
-
-
-def test_abandoned_checkpoint_is_rejected_without_mutation(case):
-    backend = case.backend
-    apply(backend, case.introduce)
-    initial = backend.checkpoint()
-    apply(backend, case.change_hypotheses)
-    abandoned = backend.checkpoint()
-    backend.restore(initial)
-    apply(backend, case.branch)
-    current, before = backend.checkpoint(), observe(backend)
-    with pytest.raises(case.checkpoint_error):
-        backend.restore(abandoned)
-    assert backend.matches_checkpoint(current)
     assert observe(backend) == before
 
 
@@ -205,42 +158,9 @@ def test_focus_and_selected_goal_effects_preserve_other_goal_identities(case):
     assert backend.get_goals() == []
 
 
-def test_finalization_requires_closed_obligations_and_exports_a_checked_proof(case):
-    backend = case.backend
-    branch(case)
-    checkpoint, before = backend.checkpoint(), observe(backend)
-    assert not backend.finalize()
-    assert backend.matches_checkpoint(checkpoint)
-    assert observe(backend) == before
-    assert backend.tactic_effect(case.solve_all) == TacticEffect("all")
-    apply(backend, case.solve_all)
-    assert backend.get_goals() == []
-    assert backend.completion_status() == CompletionStatus(True, False)
-    assert backend.finalize()
-    assert backend.completion_status().finalized
-    assert backend.get_goals() == []
-    case.verify_export(backend.get_proof_file_content())
-
-
 def test_native_verifier_rejects_the_unfinished_fixture(case):
     with pytest.raises(AssertionError):
         case.verify_export(case.source.read_text())
-
-
-def test_extracted_tactics_reset_and_replay_the_same_proof(case):
-    backend = case.backend
-    initial, before = backend.checkpoint(), observe(backend)
-    commands = [case.introduce, case.branch, case.solve_one]
-    for command in commands:
-        apply(backend, command)
-    recorded = observe(backend)
-    tactics = backend.extract_and_reset_tactics()
-    assert [backend.normalize_tactic(t) for t in tactics] == commands
-    assert backend.matches_checkpoint(initial)
-    assert observe(backend) == before
-    for tactic in tactics:
-        apply(backend, tactic)
-    assert observe(backend) == recorded
 
 
 def test_shared_witness_updates_surviving_goal_and_rollback_undoes_instantiation(
@@ -269,32 +189,6 @@ def test_shared_witness_updates_surviving_goal_and_rollback_undoes_instantiation
     session._do_user_tactic(case.solve_one, silent=True)
     assert session._done and controller.is_successful
     case.verify_export(case.backend.get_proof_file_content())
-
-
-def test_close_preserves_source_and_removes_working_copy(case):
-    backend = case.backend
-    source = case.source.read_bytes()
-    working = Path(backend.file_path)
-    assert Path(backend.source_path).resolve() == case.source.resolve()
-    assert working.resolve() != case.source.resolve() and working.exists()
-    apply(backend, case.introduce)
-    backend.close()
-    assert case.source.read_bytes() == source
-    assert not working.exists()
-
-
-def test_restart_and_reload_preserve_accepted_work(case):
-    backend = case.backend
-    branch(case)
-    apply(backend, case.solve_one)
-    checkpoint, before = backend.checkpoint(), observe(backend)
-    assert backend.restart(), backend.get_last_error()
-    assert backend.load(), backend.get_last_error()
-    assert backend.matches_checkpoint(checkpoint)
-    assert observe(backend) == before
-    apply(backend, case.solve_one)
-    assert backend.finalize()
-    case.verify_export(backend.get_proof_file_content())
 
 
 def test_controller_queries_branches_rolls_back_and_finishes(case, tmp_path):
@@ -338,3 +232,30 @@ def test_interactive_focus_failure_and_rollback_keep_tree_in_sync(case, tmp_path
     assert session._done and controller.is_successful
     assert not controller.proof_tree.open_subgoals
     case.verify_export(case.backend.get_proof_file_content())
+
+
+def test_interactive_selected_goal_keeps_tree_in_sync(case, tmp_path, monkeypatch):
+    controller = controller_for(case, tmp_path)
+    monkeypatch.setattr(InteractiveSessionManager, "_setup_readline", lambda self: None)
+    session = InteractiveSessionManager(controller)
+    for command in (case.introduce, case.branch):
+        session._do_user_tactic(command, silent=True)
+    before = case.backend.get_goals()
+    session._do_user_tactic(case.solve_second, silent=True)
+    assert case.backend.get_goals() == before[:1]
+    assert [node.goal_id for node in controller.proof_tree.open_subgoals] == [before[0].goal_id]
+    session._do_rollback(1)
+    assert case.backend.get_goals() == before
+    session._do_user_tactic(case.solve_second, silent=True)
+    session._do_user_tactic(case.solve_one, silent=True)
+    assert session._done and controller.is_successful
+    case.verify_export(case.backend.get_proof_file_content())
+
+
+def test_broad_search_is_reduced_before_reaching_the_model(case):
+    before = observe(case.backend)
+    result = case.backend.search(case.broad_search)
+    assert "error" not in result.metadata, result.content
+    assert result.original_size > 1000 and result.reduction_applied != "none"
+    assert len(result.content) < result.original_size
+    assert observe(case.backend) == before

@@ -7,12 +7,12 @@ import uuid
 from pathlib import Path
 from typing import Optional, Union
 
-# Artifacts Coq leaves beside a .v file; they belong to the scratch copy.
+# Artifacts Rocq leaves beside a .v file; they belong to the scratch copy.
 _BUILD_SUFFIXES = (".vo", ".vok", ".vos", ".glob", ".aux")
 
 
 def _module_safe(stem: str) -> str:
-    """Turn a file stem into something Coq accepts as a module name."""
+    """Turn a file stem into something Rocq accepts as a module name."""
     safe = re.sub(r"[^A-Za-z0-9_]", "_", stem)
     if not safe or not safe[0].isalpha():
         safe = f"v_{safe}"

@@ -21,9 +21,6 @@ class ProverBackend(Protocol):
     proof_start_label: str
 
     def load(self) -> bool: ...
-    def restart(self) -> bool:
-        """Restart so that load can recover accepted work and its checkpoints."""
-        ...
     def close(self) -> None:
         """Remove the working copy at file_path; preserve the source file."""
         ...

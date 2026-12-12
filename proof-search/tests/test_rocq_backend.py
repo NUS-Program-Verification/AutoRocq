@@ -59,8 +59,7 @@ def test_failed_native_undo_raises_instead_of_claiming_restoration(backend, monk
     assert backend.matches_checkpoint(initial)
 
 
-@pytest.mark.parametrize("restart", [False, True])
-def test_replayed_commands_do_not_revive_abandoned_checkpoints(backend, restart):
+def test_replayed_commands_do_not_revive_abandoned_checkpoints(backend):
     initial = backend.checkpoint()
     assert backend.apply_tactic("idtac.")
     abandoned = backend.checkpoint()
@@ -70,10 +69,6 @@ def test_replayed_commands_do_not_revive_abandoned_checkpoints(backend, restart)
     assert backend.apply_tactic("pose proof I.")
     current = backend.checkpoint()
     before = backend.get_goals(), backend.get_proof_file_content(), backend.get_step_count()
-    if restart:
-        assert backend.restart()
-        assert backend.matches_checkpoint(current)
-        assert backend.load(), backend.get_last_error()
     with pytest.raises(RocqSessionDesync, match="ancestor|abandoned"):
         backend.restore(abandoned)
     assert backend.matches_checkpoint(current)
@@ -103,23 +98,6 @@ def test_checkpoint_inspection_does_not_scan_native_commands(backend, monkeypatc
         patch.setattr(backend._interface.proof, "steps", CountOnlySteps())
         assert backend.checkpoint() is current
         assert backend.matches_checkpoint(current)
-
-
-@pytest.mark.parametrize("operation", ["restart", "load"])
-def test_restart_rejects_changed_command_history(backend, operation):
-    from pathlib import Path
-
-    assert backend.apply_tactic("idtac.")
-    checkpoint = backend.checkpoint()
-    if operation == "load":
-        assert backend.restart()
-    scratch = Path(backend.file_path)
-    scratch.write_text(scratch.read_text().replace("idtac.", "pose proof I."))
-    assert not getattr(backend, operation)()
-    assert "history changed" in backend.get_last_error()
-    assert backend.load(), backend.get_last_error()
-    with pytest.raises(RocqSessionDesync, match="abandoned"):
-        backend.restore(checkpoint)
 
 
 def test_relocated_interactor_and_cache_need_no_top_level_package(tmp_path, monkeypatch):

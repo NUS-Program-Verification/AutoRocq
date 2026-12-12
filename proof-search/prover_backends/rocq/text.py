@@ -1,4 +1,4 @@
-"""Utility functions for Coq text processing."""
+"""Utility functions for Rocq text processing."""
 
 import re
 from collections import deque
@@ -153,10 +153,10 @@ def extract_essential_proof_content(
 
 def extract_search_terms(text: str) -> str:
     """
-    Extract relevant search terms from Coq goals or error messages.
+    Extract relevant search terms from Rocq goals or error messages.
     
     Args:
-        text: Coq goals string or error message
+        text: Rocq goals string or error message
         
     Returns:
         Space-separated search terms for querying
@@ -194,7 +194,7 @@ def extract_search_terms(text: str) -> str:
 
 
 class CoqError(Enum):
-    """Enum representing different types of Coq errors."""
+    """Enum representing different types of Rocq errors."""
     syntax = "syntax_error"
     typing = "type_error"
     unbound = "unbound_error"
@@ -237,10 +237,10 @@ def classify_error_type(error_message: str) -> CoqError:
 
 def hints_from_error(tactic: str, error: str) -> str:
     """
-    Provide hints based on keywords in a Coq error message.
+    Provide hints based on keywords in a Rocq error message.
     
     Args:
-        error: Coq error message
+        error: Rocq error message
         
     Returns:
         Hint string to help resolve the error
@@ -261,7 +261,7 @@ def hints_from_error(tactic: str, error: str) -> str:
             return f"You may consider using 'query' tool to 'Search' for relevant lemmas about: {search_terms}"
         
         elif error_type is CoqError.convert:
-            return "Coq cannot establish that two terms are definitionally equal. You may consider rewriting or simplifying the terms."
+            return "Rocq cannot establish that two terms are definitionally equal. You may consider rewriting or simplifying the terms."
         
         elif error_type is CoqError.goal:
             return "Please review the current goal carefully."

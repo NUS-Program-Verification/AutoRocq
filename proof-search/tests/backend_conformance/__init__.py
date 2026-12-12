@@ -13,6 +13,8 @@ class BackendCase:
     """Fixtures for proving that P implies P and P.
 
     The two branch goals must have identical text and different IDs.
+    queries maps each query kind the prover offers to its command; query_fragments
+    holds expected output per kind, with None for query.
     verify_export must use the prover to reject unfinished or admitted proofs.
     """
 
@@ -30,7 +32,9 @@ class BackendCase:
     query: str
     invalid_query: str
     queries: dict[str, str]
+    query_fragments: dict[str | None, tuple[str, ...]]
     empty_search: str
+    broad_search: str
     empty_result: str
     checkpoint_error: type[Exception]
     verify_export: Callable[[str], None]

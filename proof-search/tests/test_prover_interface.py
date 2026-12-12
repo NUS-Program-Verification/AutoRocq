@@ -26,6 +26,9 @@ def test_backend_policy_uses_only_the_interface_contract(after, accepted):
     else:
         interface.restore.assert_called_once_with(interface.checkpoint.return_value)
 
+
+def test_query_construction_uses_only_the_interface_contract():
+    interface = Mock(spec_set=ProverInterface)
     interface.is_loaded.return_value = True
     interface.execute_query.return_value = "nat : Set"
     backend = RocqBackend(interface)

@@ -342,7 +342,7 @@ class RocqContextSearch:
         )
     
     def search(self, query: str, goal_context: str = "") -> SearchResult:
-        """Run a Coq query command as written, with adaptive result reduction.
+        """Run a Rocq query command as written, with adaptive result reduction.
 
         Never raises: a failure comes back as a SearchResult whose content says
         what went wrong and whose metadata carries 'error', which is what
@@ -356,7 +356,7 @@ class RocqContextSearch:
             query_type = search_request.split()[0].lower() if search_request else 'unknown'
             return self._create_search_result(result, search_request, query_type, goal_context)
         except Exception as e:
-            self.logger.error(f"Error in Coq command search: {e}")
+            self.logger.error(f"Error in Rocq command search: {e}")
             error_message = f"Search error: {str(e)}"
             return SearchResult(
                 content=error_message,

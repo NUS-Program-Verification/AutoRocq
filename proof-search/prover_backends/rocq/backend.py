@@ -42,9 +42,6 @@ class RocqBackend:
     def load(self):
         return self._interface.load()
 
-    def restart(self):
-        return self._interface.restart()
-
     def close(self):
         self._interface.close()
 
