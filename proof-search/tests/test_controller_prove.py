@@ -1,14 +1,10 @@
 import os
-import sys
 from pathlib import Path
 
 import pytest
 
-# Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
-from backend.coq_interface import CoqInterface
 from agent.context_manager import ContextManager
 from agent.proof_controller import ProofController
 from utils.config import ProofAgentConfig
@@ -130,37 +126,3 @@ def test_prove_theorem():
             
     except Exception as e:
         pytest.fail(f"controller proof failed: {e}")
-
-if __name__ == "__main__":
-    print("=" * 70)
-    print("🧪 SIMPLE CONTROLLER PROVE_THEOREM TEST")
-    print("=" * 70)
-    
-    # Check prerequisites
-    if not coq_file.exists():
-        print(f"❌ Coq file not found: {coq_file}")
-        sys.exit(1)
-        
-    if not config_file.exists():
-        print(f"❌ Config file not found: {config_file}")
-        sys.exit(1)
-    
-    # Run the test
-    test_prove_theorem()
-    success = True
-    
-    # Final summary
-    print(f"\n{'='*70}")
-    print("🏁 FINAL RESULTS")
-    print(f"{'='*70}")
-    
-    if success:
-        print("🎉 SUCCESS: prove_theorem API worked correctly!")
-        print("✅ Controller orchestrated the proof successfully")
-        print("✅ Theorem proven using controller architecture")
-        print("\n💡 The controller.prove_theorem() API is working correctly!")
-    else:
-        print("❌ FAILURE: prove_theorem API test failed")
-        print("🔧 Check the error messages above for details")
-    
-    print(f"\n🚀 Controller API Status: {'✅ WORKING' if success else '❌ NEEDS FIXING'}")

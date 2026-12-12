@@ -1,13 +1,11 @@
 """ContextManager construction and initial-prompt behavior."""
 
 import os
-import sys
 from pathlib import Path
 
 import pytest
 
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from agent.context_manager import ContextManager
 from agent.proof_tree import ProofTree

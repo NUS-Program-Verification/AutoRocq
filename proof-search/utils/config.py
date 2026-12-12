@@ -1,7 +1,7 @@
 import os
 import json
 from pathlib import Path
-from typing import Dict, Any, Optional, List
+from typing import Dict, Optional, List
 from dataclasses import dataclass, asdict, field
 
 @dataclass
@@ -141,19 +141,6 @@ class ProofAgentConfig:
         
         with open(config_path, 'w') as f:
             json.dump(config_dict, f, indent=2)
-    
-    def update_from_dict(self, updates: Dict[str, Any]):
-        """Update configuration from dictionary."""
-        for key, value in updates.items():
-            if hasattr(self, key):
-                if key in ['llm', 'coq']:
-                    # Update nested config objects
-                    config_obj = getattr(self, key)
-                    for sub_key, sub_value in value.items():
-                        if hasattr(config_obj, sub_key):
-                            setattr(config_obj, sub_key, sub_value)
-                else:
-                    setattr(self, key, value)
 
 def load_config(config_path: Optional[str] = None) -> ProofAgentConfig:
     """
@@ -179,13 +166,3 @@ def load_config(config_path: Optional[str] = None) -> ProofAgentConfig:
     # Last resort: default values
     else:
         return ProofAgentConfig.default()
-
-def get_data_path(filename: str) -> Path:
-    """Get path to data file."""
-    return Path(__file__).parent.parent / "data" / filename
-
-def get_log_path(filename: str) -> Path:
-    """Get path to log file."""
-    log_dir = Path(__file__).parent.parent / "logs"
-    log_dir.mkdir(exist_ok=True)
-    return log_dir / filename

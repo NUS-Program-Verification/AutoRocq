@@ -5,7 +5,7 @@ based on results in proof_statistics.json.
 Outputs 1 for success, 0 for failure/not found.
 
 Usage:
-    python check_success.py <lemmas_file> <statistics_file>
+    python get_results.py <lemmas_file> <statistics_file>
 """
 
 import argparse

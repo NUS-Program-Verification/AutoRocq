@@ -1,16 +1,13 @@
 import os
-import sys
 from pathlib import Path
 
 import pytest
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 import logging
 
-from backend.coq_interface import CoqInterface
 from agent.context_manager import ContextManager
 from agent.proof_controller import ProofController
 from utils.config import ProofAgentConfig
@@ -302,72 +299,3 @@ def test_llm_proof_generation_with_controller():
             
     except Exception as e:
         pytest.fail(f"LLM proof generation failed: {e}")
-
-if __name__ == "__main__":
-    print("=" * 70)
-    print("🤖🔧 ProofController Error Handling Test")
-    print("=" * 70)
-    
-    # Check if config file exists
-    if not config_file.exists():
-        print(f"❌ Config file not found: {config_file}")
-        print("💡 Please create the config file with library_paths configuration")
-        sys.exit(1)
-    
-    # Check if example file exists
-    if not coq_file.exists():
-        print(f"❌ SV-COMP example file not found: {coq_file}")
-        print("💡 Please ensure the SV-COMP example file exists")
-        sys.exit(1)
-    
-    # Test ProofController with built-in error handling
-    print("🤖🔧 Testing ProofController with built-in error handling...")
-    test_llm_proof_generation_with_controller()
-    controller_success = True
-    
-    # Final summary
-    print("\n" + "="*70)
-    print("🏁 FINAL RESULTS (PROOFCONTROLLER WITH ERROR HANDLING)")
-    print("="*70)
-    
-    if controller_success:
-        print("🎉 SUCCESS: ProofController with error handling successfully proved the theorem!")
-        print("✅ Built-in error handling system working")
-        print("✅ LLM error feedback loop working")
-        print("✅ Consecutive error tracking working")
-        print("✅ Context search integration working")
-        print("✅ Controller architecture ready for deployment")
-        
-    else:
-        print("❌ PARTIAL SUCCESS: ProofController made progress with error handling")
-        print("✅ Controller framework working")
-        print("✅ Error handling system activated")
-        print("✅ LLM feedback mechanisms working")
-        print("✅ Error tracking and recovery attempted")
-        print("🔧 Error correction strategies need refinement")
-    
-    print(f"\n💡 This test validates:")
-    print(f"   - ProofController integration: {'✅ Working' if controller_success else '✅ Working'}")
-    print(f"   - Built-in error handling: {'✅ Working' if controller_success else '✅ Working'}")
-    print(f"   - LLM error feedback: {'✅ Working' if controller_success else '✅ Working'}")
-    print(f"   - Query command tracking: ✅ Working")
-    print(f"   - Consecutive error tracking: {'✅ Working' if controller_success else '✅ Working'}")
-    print(f"   - Context search on errors: {'✅ Working' if controller_success else '✅ Working'}")
-    print(f"   - Command categorization: ✅ Working")
-    print(f"   - Automatic error correction: {'✅ Complete' if controller_success else '🔄 Partial'}")
-    
-    # Show usage with controller
-    print(f"\n🚀 ProofController ready for:")
-    print(f"   - Automatic error handling and recovery")
-    print(f"   - LLM-driven error correction")
-    print(f"   - Context-aware error recovery")
-    print(f"   - Query command execution and tracking")
-    print(f"   - Comprehensive command statistics")
-    print(f"   - Intelligent proof search with feedback")
-    print(f"   - Production-ready automated proving")
-    
-    # Exit with appropriate code
-    if controller_success:
-        sys.exit(0)  # Complete success
-    else:
-        sys.exit(2)  # Partial success (framework working, needs tuning)

@@ -3,13 +3,10 @@
 import atexit
 import os
 import re
-import signal
 from typing import List, Dict, Any, Optional
 from coqpyt.coq.proof_file import ProofFile
 from coqpyt.coq.exceptions import InvalidChangeException
-from coqpyt.coq.structs import TermType
 from pathlib import Path
-from contextlib import contextmanager
 from utils.logger import setup_logger, clean_ansi_codes
 from utils.scratch import ScratchProof
 
@@ -200,15 +197,6 @@ class CoqInterface:
             self.logger.error(f"Error getting context terms: {e}")
             return {}
 
-    def get_notations(self):
-        """Return only notation terms in the context."""
-        try:
-            terms = self.get_context_terms()
-            return [t for t in terms.values() if hasattr(t, 'type') and t.type == TermType.NOTATION]
-        except Exception as e:
-            self.logger.error(f"Error getting notations: {e}")
-            return []
-
     def _goal_cache_state_key(self):
         proof = getattr(self, "proof", None) or self.get_unproven_proof()
         if not proof:
@@ -288,10 +276,6 @@ class CoqInterface:
         count += len(getattr(goal_config, 'given_up', None) or [])
         return count
 
-    def has_open_goals(self) -> bool:
-        count = self._open_goal_count()
-        return count is not None and count > 0
-    
     def get_raw_goal_str(self):
         """Return the string representation of the current goal."""
         try:
@@ -599,29 +583,6 @@ class CoqInterface:
             return self.last_error
         return None
 
-    def print_steps(self):
-        """Print all steps of the current proof."""
-        try:
-            if not self.proof:
-                self.logger.error("No open proof!")
-                return
-            
-            self.logger.info("== Current proof steps ==")
-            for i, step in enumerate(self.proof.steps):
-                self.logger.debug(f"Step {i+1}: {step.text.strip()}")
-                
-        except Exception as e:
-            self.logger.error(f"Error printing steps: {e}")
-
-    def print_goals(self):
-        """Print current goals (if any) of the proof."""
-        try:
-            goals = self.get_goal_str()
-            self.logger.info("Current goals:")
-            self.logger.info(goals)
-        except Exception as e:
-            self.logger.error(f"Error printing goals: {e}")
-
     TERMINATORS = ['qed.', 'qed', 'defined.', 'defined']
 
     def _current_proof(self):
@@ -679,163 +640,6 @@ class CoqInterface:
             self.logger.error(f"Error checking proof completion: {e}")
             # Conservative approach: if we can't check, assume incomplete
             return False
-
-    # this version is wrong because it can poped one more step
-    def reset_by_step(self, target_step: int) -> bool:
-        """
-        Reset proof state to a specific step by popping steps back.
-        Much faster than reload+replay since it just removes steps.
-    
-        Args:
-            target_step: Target step number (1-based) to reset to
-    
-        Returns:
-            True if reset was successful, False otherwise
-        """
-        try:
-            if not self.proof:
-                self.last_error = "No open proof available for step reset"
-                self.logger.error(self.last_error)
-                return False
-    
-            current_steps = len(self.proof.steps)
-    
-            # Find the index of the "Proof." step (should not be popped)
-            proof_step_index = -1
-            for i, step in enumerate(self.proof.steps):
-                if step.text.strip() == "Proof.":
-                    proof_step_index = i
-                    break
-    
-            if proof_step_index == -1:
-                self.last_error = "No 'Proof.' step found; cannot safely reset"
-                self.logger.error(self.last_error)
-                return False
-    
-            min_steps = proof_step_index + 1  # Don't pop below this
-    
-            # Validate target step
-            if target_step < min_steps:
-                self.last_error = f"Invalid target step {target_step} - must be >= {min_steps} (the 'Proof.' step)"
-                self.logger.error(self.last_error)
-                return False
-    
-            if target_step > current_steps:
-                self.last_error = f"Invalid target step {target_step} - current proof has {current_steps} steps"
-                self.logger.error(self.last_error)
-                return False
-    
-            if target_step == current_steps:
-                self.logger.info(f"Already at target step {target_step} - no reset needed")
-                self._invalidate_cached_goal_state()
-                return True
-    
-            # Calculate steps to remove
-            steps_to_remove = current_steps - target_step
-    
-            self.logger.info(f"Resetting proof from step {current_steps} to step {target_step}")
-            self.logger.debug(f"Will pop {steps_to_remove} steps (but never below 'Proof.')")
-            # Pop steps back to target, but never pop "Proof."
-            successful_pops = 0
-            failed_pops = 0
-    
-            for i in range(steps_to_remove):
-                if len(self.proof.steps) <= min_steps:
-                    self.logger.debug("Reached 'Proof.' step; will not pop further.")
-                    break
-                try:
-                    if self.proof.steps:
-                        step_to_remove = self.proof.steps[-1]
-                        step_text = step_to_remove.text.strip()[:50]
-                        self.logger.debug(f"Popping step {len(self.proof.steps)}: {step_text}...")
-                    self.proof_file.pop_step(self.proof)
-                    successful_pops += 1
-                except Exception as pop_error:
-                    failed_pops += 1
-                    self.logger.warning(f"Failed to pop step {len(self.proof.steps)}: {pop_error}")
-                    if failed_pops > 3:
-                        self.logger.error(f"Too many pop failures ({failed_pops}) - stopping reset")
-                        break
-        
-            # Verify final state
-            final_steps = len(self.proof.steps)
-            #print(f"final steps after reset: {final_steps}, target was {target_step}")
-            if final_steps == target_step:
-                self.logger.info(f"✅ Successfully reset to step {target_step}")
-                self.logger.info(f"📊 Removed {successful_pops} steps, {failed_pops} failures")
-                self._invalidate_goal_caches()
-                try:
-                    goals = self.get_goal_str()
-                    self.logger.debug(f"🎯 Goals after reset: {goals[:100]}...")
-                except Exception as goal_error:
-                    self.logger.debug(f"Could not get goals after reset: {goal_error}")
-                return True
-            else:
-                self.last_error = f"Reset incomplete: wanted step {target_step}, got step {final_steps}"
-                self.logger.error(self.last_error)
-                self._invalidate_goal_caches()
-                return False
-    
-        except Exception as e:
-            self.last_error = f"Error during step reset: {str(e)}"
-            self.logger.error(self.last_error)
-            self._invalidate_goal_caches()
-            return False
-
-
-    def reset(self):
-        """Reset to the initial state for this file (close/reload) - DEPRECATED."""
-        try:
-            self.logger.warning("reset() is deprecated - use reset_by_step() for specific step or clear_unproven_proof_steps() for full reset")
-            return self.load()
-        except Exception as e:
-            self.logger.error(f"Error during reset: {e}")
-            return False
-
-    def get_current_step_number(self) -> int:
-        """Get the current step number (1-based)."""
-        try:
-            if not self.proof or not self.proof.steps:
-                return 0
-            return len(self.proof.steps)
-        except Exception as e:
-            self.logger.error(f"Error getting current step number: {e}")
-            return 0
-
-    def can_reset_to_step(self, target_step: int) -> bool:
-        """Check if we can reset to a specific step without actually doing it."""
-        try:
-            if not self.proof:
-                return False
-            
-            current_steps = len(self.proof.steps)
-            return 1 <= target_step <= current_steps
-            
-        except Exception as e:
-            self.logger.error(f"Error checking if can reset to step: {e}")
-            return False
-
-    def get_step_info(self, step_number: int) -> Dict[str, Any]:
-        """Get information about a specific step."""
-        try:
-            if not self.proof or not self.proof.steps:
-                return {"error": "No proof available"}
-            
-            if step_number < 1 or step_number > len(self.proof.steps):
-                return {"error": f"Invalid step number {step_number}"}
-            
-            step = self.proof.steps[step_number - 1]  # Convert to 0-based
-            
-            return {
-                "step_number": step_number,
-                "text": step.text.strip(),
-                "goals_before": getattr(step, 'goals_before', 'Unknown'),
-                "goals_after": getattr(step, 'goals', 'Unknown'),
-                "success": True
-            }
-            
-        except Exception as e:
-            return {"error": f"Error getting step info: {str(e)}"}
 
     def clear_unproven_proof_steps(self) -> bool:
         """
@@ -1017,14 +821,6 @@ class CoqInterface:
         except Exception as e:
             self.logger.warning(f"Error during forceful close: {e}")
     
-    def in_proof(self) -> bool:
-        """Check if we're currently in an active proof."""
-        try:
-            return self.proof is not None and len(self.proof.steps) > 0
-        except Exception as e:
-            self.logger.error(f"Error checking proof status: {e}")
-            return False
-
     def _clean_coqpyt_module_names(self, text: str) -> str:
         """Replace temporary coqpyt module names with 'Top.'"""
         import re
@@ -1350,20 +1146,6 @@ class CoqInterface:
                 'error': str(e)
             }
 
-    # Add method to get proof status with library info
-    def get_proof_status_with_libraries(self) -> Dict[str, Any]:
-        """Get comprehensive status including library information."""
-        status = self.get_proof_status()  # Use existing method
-        
-        # Add library information
-        status.update({
-            "library_paths": self.library_paths,
-            "workspace": self.workspace,
-            "auto_setup_coqproject": self.auto_setup_coqproject
-        })
-        
-        return status
-
     def get_proof_file_content(self) -> str:
         """
         Return the current content of the proof file after cleaning ANSI codes.
@@ -1409,16 +1191,6 @@ class CoqInterface:
             self.logger.error(error_msg)
             return f"Error: {error_msg}"
         
-    # Add proper context manager support
-    def __enter__(self):
-        """Enter the context manager - return self for use in with statement."""
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        """Exit the context manager - clean up resources."""
-        self.close()
-        return False  # Don't suppress exceptions
-    
     def get_subgoals(self) -> list:
         """
         Return a list of current subgoals with their hypotheses using the official coqpyt API.
@@ -1496,78 +1268,6 @@ class CoqInterface:
             import traceback
             traceback.print_exc()
             return []
-
-    def restart_coq_server(self):
-        """
-        Restart the Coq server to clear memory and reset state.
-        Preserves the current file path and workspace configuration.
-        """
-        try:
-            self.logger.info("🔄 Restarting Coq server to clear memory...")
-            
-            # Save current configuration
-            current_file = self.file_path
-            current_workspace = getattr(self, 'workspace', None)
-            
-            # Close existing proof file (NOT self.proof which is a ProofTerm)
-            if self.proof_file:
-                self.proof_file.close()
-                self.proof_file = None
-            
-            # Clear the proof reference
-            self.proof = None
-            
-            # Small delay to ensure cleanup
-            import time
-            time.sleep(0.5)
-            
-            # Reinitialize with same configuration
-            if current_workspace:
-                self.proof_file = ProofFile(
-                    current_file,
-                    timeout=self.timeout,
-                    workspace=current_workspace,
-                    use_disk_cache=False
-                )
-            else:
-                self.proof_file = ProofFile(
-                    current_file,
-                    timeout=self.timeout,
-                    use_disk_cache=False
-                )
-            
-            # Run the proof file to restore to initial state
-            self.proof_file.run()
-            
-            # Get the unproven proof again
-            self.proof = self.get_unproven_proof()
-            
-            self.logger.info("✅ Coq server restarted successfully")
-            return True
-            
-        except Exception as e:
-            self.logger.error(f"❌ Failed to restart Coq server: {e}")
-            import traceback
-            self.logger.error(traceback.format_exc())
-            return False
-
-    @contextmanager
-    def timeout_protection(self, seconds=30):
-        """Context manager to timeout long-running operations."""
-        def timeout_handler(signum, frame):
-            raise TimeoutError(f"Operation timed out after {seconds} seconds")
-        
-        # Set the signal handler
-        old_handler = signal.signal(signal.SIGALRM, timeout_handler)
-        signal.alarm(seconds)
-        
-        try:
-            yield
-        finally:
-            # Restore the old signal handler
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, old_handler)
-    
 
 def reduce_error_verbosity(error: str) -> str:
     """Reduce the verbosity of the of common error patterns."""

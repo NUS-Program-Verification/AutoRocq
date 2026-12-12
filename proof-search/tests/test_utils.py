@@ -153,11 +153,6 @@ def restore_coq_file_from_backup(file_path: Path) -> bool:
     return False
 
 
-def get_example_file() -> Path:
-    """Get path to the standard example.v test file."""
-    return PROJECT_ROOT / "examples" / "example.v"
-
-
 TEMP_EXAMPLE_ROOT = Path(tempfile.gettempdir()) / "autorocq-test-examples"
 
 # Encloses every temp example copy, so coq-lsp applies its _CoqProject to all of them.

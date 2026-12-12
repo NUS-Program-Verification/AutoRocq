@@ -16,10 +16,10 @@ litellm.drop_params = True  # drop unsupported params e.g. temperature
 
 class CoqChatSession:
     """
-    A class to manage an OpenAI chat session for Coq proof tactics.
+    A chat session with the LLM (through LiteLLM) for proof tactics.
     """
 
-    # Define the function tools for OpenAI API
+    # Function tools offered to the LLM
     PLAN_TOOL = {
             "type": "function",
             "function": {
@@ -130,7 +130,6 @@ class CoqChatSession:
         self.max_tokens = max_tokens
         self.timeout = timeout
         self.logger = setup_logger("CoqChatSession")
-        self.max_conversation_history = 4
         self.enable_caching = enable_caching
         self.enable_context_search = enable_context_search
         self.enable_rollback = enable_rollback
@@ -284,7 +283,7 @@ class CoqChatSession:
 
     def send_message(self, user_message, role: str = "user", tool_call_id: str = None, should_optimize: bool = False) -> dict:
         """
-        Send a message to the OpenAI API and get a response.
+        Send a message to the LLM and get a response.
         
         Args:
             user_message (str): The user's input message.
@@ -455,15 +454,6 @@ class CoqChatSession:
         self.cached_msg_len = len(self.messages)
 
    
-    def reset_conversation(self):
-        """Reset conversation to just the system prompt, preserving token stats."""
-        system_prompt = self.build_system_prompt()
-        self.messages = []
-        self.cached_msg_len = 0
-        self.add_message("system", system_prompt)
-        self.current_plan = None
-        self.logger.info("🔄 Chat conversation reset")
-
     def get_token_statistics(self):
         return {
             "total_prompt_tokens": self.total_prompt_tokens,
@@ -509,7 +499,6 @@ class ContextManager:
         self.enable_context_search = enable_context_search
         self.enable_rollback = enable_rollback
         self.tactic_history = TacticHistoryManager(history_file)
-        self.current_step = 0
         self.proof_plan = proof_plan
         self.enable_local_session_caching = enable_local_session_caching
 
@@ -771,17 +760,3 @@ class ContextManager:
         except Exception as e:
             self.logger.error(f"Error getting similar proof states: {e}")
             return []
-    
-    def get_token_statistics(self):
-        """
-        Get cumulative token usage statistics from the chat session.
-        
-        Returns:
-            dict: Token usage statistics with keys:
-                - total_prompt_tokens: Total input tokens across all API calls
-                - total_completion_tokens: Total output tokens across all API calls
-                - total_cached_tokens: Total tokens read from cache (0 if caching disabled)
-                - total_tokens: Sum of prompt and completion tokens
-                - api_calls: Number of API calls made
-        """
-        return self.chat_session.get_token_statistics()

@@ -1,16 +1,10 @@
-#!/usr/bin/env python3
 """
 Simple test script to check if three tactics can prove the goal.
 """
 
-import sys
-import logging
-from pathlib import Path
 
 import pytest
 
-# Add the parent directory to Python path
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from utils.logger import setup_logger
 from tests.test_utils import temp_example_copy, create_coq_interface
@@ -83,18 +77,3 @@ def test_three_tactics():
             coq.close()
         except:
             pass
-
-if __name__ == "__main__":
-    print("Testing if three tactics can prove the goal...")
-    print("=" * 50)
-    
-    test_three_tactics()
-    success = True
-    
-    print("=" * 50)
-    if success:
-        print("🎉 SUCCESS: The three tactics proved the goal!")
-        sys.exit(0)
-    else:
-        print("❌ FAILED: The three tactics did not prove the goal")
-        sys.exit(1)

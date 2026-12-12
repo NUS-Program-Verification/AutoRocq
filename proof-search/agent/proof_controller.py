@@ -1,5 +1,4 @@
 import copy
-import os
 import re
 
 from pathlib import Path
@@ -11,7 +10,6 @@ from agent import visualizer
 from utils.recorder import create_proof_recorder
 from utils.logger import clean_ansi_codes, setup_logger
 from utils.coq_utils import hints_from_error, goal_diff
-from utils.config import InteractiveConfig
 
 class ProofController:
     """
@@ -29,14 +27,9 @@ class ProofController:
         enable_error_feedback: bool = True,
         enable_hammer: bool = False,
         max_context_search: int = 3,
-        history_file: str = "tactic_history.json",
         recording_output_dir: str = "data/statistics",
         output_dir: Optional[str] = None,
-        interactive: Optional[InteractiveConfig] = None
     ):
-        
-        self.steps_since_restart = 0
-        self.max_steps_before_restart = 200
 
         # Setup logger
         self.logger = setup_logger("ProofController")
@@ -47,7 +40,6 @@ class ProofController:
         
         self.coq = coq_interface
         self.context_manager = context_manager
-        self.coq_chat_session = context_manager.chat_session
 
         # The run's output directory: where the proof tree is saved, beside the
         # log and the resulting .v. None when the caller has no run directory,
@@ -58,9 +50,6 @@ class ProofController:
         self.give_up = False
 
         self.proof_tree = None
-
-        # Interactive mode
-        self.interactive = interactive or InteractiveConfig()
 
         self.max_steps = max_steps
         self.max_errors = max_errors
@@ -93,125 +82,11 @@ class ProofController:
             self.logger.info(f"📊 Proof recording disabled")
 
         
-        # Initialize tactic history manager with proper error handling and path consistency
-        try:
-            # Normalize the history file path to ensure consistency
-            if not os.path.isabs(history_file):
-                # Convert relative path to absolute path in the data directory
-                current_dir = Path(__file__).parent.parent  # Go up to proof-search directory
-                history_path = str(current_dir / "data" / history_file)
-            else:
-                history_path = history_file
-            
-            self.logger.info(f"📁 Normalized history path: {history_path}")
-            
-            # ALWAYS try to get it from context_manager first to avoid multiple instances
-            if context_manager.tactic_history:
-                existing_path = str(context_manager.tactic_history.history_file)
-                self.logger.info(f"📁 ContextManager has existing history: {existing_path}")
-                
-                # Check if paths match (normalize both for comparison)
-                if os.path.normpath(existing_path) == os.path.normpath(history_path):
-                    self.tactic_history = context_manager.tactic_history
-                    self.logger.info(f"✅ Using existing TacticHistoryManager from ContextManager (paths match)")
-                else:
-                    self.logger.warning(f"⚠️ Path mismatch - existing: {existing_path}, requested: {history_path}")
-                    # Use existing one but log the discrepancy
-                    self.tactic_history = context_manager.tactic_history
-                    self.logger.warning(f"⚠️ Using existing TacticHistoryManager despite path mismatch")
-                    
-            else:
-                # Create new instance only if context_manager doesn't have one
-                from agent.history_recorder import TacticHistoryManager
-                
-                # Ensure the directory exists
-                os.makedirs(os.path.dirname(history_path), exist_ok=True)
-                
-                self.tactic_history = TacticHistoryManager(history_path)
-                self.logger.info(f"✅ Created new TacticHistoryManager: {history_path}")
-                
-                # Share it back to context_manager to avoid duplication
-                if not context_manager.tactic_history:
-                    context_manager.tactic_history = self.tactic_history
-                    self.logger.info(f"📤 Shared TacticHistoryManager back to ContextManager")
-                
-            # Test the history manager
-            stats = self.tactic_history.get_statistics()
-            actual_path = str(self.tactic_history.history_file)
-            self.logger.info(f"📊 Tactic history initialized: {stats.get('total_entries', 0)} existing entries")
-            self.logger.info(f"📁 Final history file path: {actual_path}")
-            
-            # Verify file exists or can be created
-            if Path(actual_path).exists():
-                file_size = Path(actual_path).stat().st_size
-                self.logger.info(f"📄 History file exists: {file_size} bytes")
-            else:
-                self.logger.info(f"📄 History file will be created on first save: {actual_path}")
-            
-        except Exception as e:
-            import traceback
-            self.logger.error(f"❌ Failed to initialize TacticHistoryManager: {e}")
-            self.logger.error(f"📋 Full error trace: {traceback.format_exc()}")
-            self.tactic_history = None         
+        # ContextManager owns the history file; the controller records into the same manager.
+        self.tactic_history = context_manager.tactic_history
+        self.logger.info(f"📊 Tactic history: {self.tactic_history.get_statistics().get('total_entries', 0)} "
+                         f"entries in {self.tactic_history.history_file}")
     
-    #####################
-    ## Cleanup methods ##
-    #####################
-    
-    def _check_for_cleanup(self):
-        """Periodic memory cleanup and server restart."""
-        if self.steps_since_restart > self.max_steps_before_restart:
-            self.logger.info(f"🔄 Preventive maintenance after {self.steps_since_restart} steps")
-            
-            # Clean up large states first
-            self._cleanup_large_states()
-            
-            if self.coq.restart_coq_server():
-                self.steps_since_restart = 0
-                # Reload current state
-                self._reload_current_proof_state()
-            else:
-                self.logger.error("❌ Failed to restart Coq server")
-    
-    def _cleanup_large_states(self):
-        """Clean up large proof states that might cause memory issues."""
-        try:
-            # Clear chat history if it gets too long
-            if self.coq_chat_session:
-                if hasattr(self.coq_chat_session, 'messages'):
-                    messages = self.coq_chat_session.messages
-                    if len(messages) > 20:  # Keep only last 20 messages
-                        self.coq_chat_session.messages = messages[-20:]
-                        self.logger.info("🧹 Cleaned up chat session history")
-                
-            # Clear query command history
-            if len(self.query_commands) > 10:
-                self.query_commands = self.query_commands[-10:]
-                self.logger.info("🧹 Cleaned up query command history")
-                
-        except Exception as e:
-            self.logger.warning(f"⚠️ Error during cleanup: {e}")
-        
-    def _reload_current_proof_state(self):
-        """Reload the current proof state after server restart."""
-        try:
-            # Store current file path if not already stored
-            file_path = self.coq.proof_file.path
-            self.logger.info(f"🔄 Reloading proof file: {file_path}")
-            
-            success = self.coq.load()
-            if success:
-                self.logger.info("✅ Proof file reloaded successfully")
-                
-                return True
-            else:
-                self.logger.error("❌ Failed to reload proof file")
-                return False
-        
-        except Exception as e:
-            self.logger.error(f"❌ Error during proof state reload: {e}")
-            return False
-
     #####################
     ##  Proof methods  ##
     #####################
@@ -375,11 +250,11 @@ class ProofController:
                 prompt += f"\n\n## USER GUIDANCE:\n{hints_text}\n"
                 self._pending_hints.clear()
 
-            self.steps_since_restart += 1
             self.global_step_id += 1
             self.logger.info(f"\n{'='*60}\n📊 [PROOF STEP {self.global_step_id}] {self.gen_step_count}/{self.max_steps}\n{'='*60}")
 
-            proof_state = self._build_proof_state()
+            step_goals = self.coq.get_goal_str()
+            step_hypotheses = self.coq.get_hypothesis()
 
             current_step_count = len(self._tactics_with_states)
             current_step_count_coq = len(self.coq.proof.steps) if self.coq.proof.steps else 0
@@ -444,7 +319,7 @@ class ProofController:
 
                 agent_only = [t for t in self._tactics_with_states if t.get('source') != 'user']
                 rollback_result = self._execute_rollback(
-                    agent_only, rollback_reason, proof_tree_str, rb_steps=rollback_steps
+                    agent_only, rollback_reason, rb_steps=rollback_steps
                 )
 
                 if rollback_result['success']:
@@ -513,8 +388,8 @@ class ProofController:
                     continue
 
                 subgoals_before = self.coq.get_subgoals()
-                goals_before = proof_state.get('goals', '').strip()
-                hypotheses_before = proof_state.get('hypotheses', '').strip()
+                goals_before = step_goals.strip()
+                hypotheses_before = step_hypotheses.strip()
 
                 prompt = ""
                 success = self._apply_tactic(tactic_content)
@@ -669,7 +544,6 @@ class ProofController:
         tree_snapshot = copy.deepcopy((
             self.proof_tree.root,
             self.proof_tree.open_subgoals,
-            self.proof_tree.active_node,
             self.proof_tree.live_goals,
         ))
         try:
@@ -692,7 +566,6 @@ class ProofController:
             (
                 self.proof_tree.root,
                 self.proof_tree.open_subgoals,
-                self.proof_tree.active_node,
                 self.proof_tree.live_goals,
             ) = tree_snapshot
             proof = getattr(self.coq, 'proof', None) if hasattr(self, 'coq') else None
@@ -810,16 +683,6 @@ class ProofController:
             'step_number': self.global_step_id
         }
 
-    def _build_proof_state(self) -> Dict[str, Any]:
-        """Build current proof state for tactic generation."""
-        return {
-            "goals": self.coq.get_goal_str(),
-            "hypotheses": self.coq.get_hypothesis(),
-            "step_number": self.global_step_id,
-            "successful_tactics": self.successful_tactics[-5:],  # Last 5 successful tactics
-            "failed_tactics": self.failed_tactics[-3:],  # Last 3 failed tactics
-        }
-
     def _apply_tactic(self, tactic: str) -> bool:
         """Apply a single tactic to the current proof state."""
         if re.match(r"^\s*abort\b", tactic, re.IGNORECASE):
@@ -878,14 +741,13 @@ class ProofController:
         self.coq.proof = proof
         self.coq._invalidate_goal_caches()
    
-    def _execute_rollback(self, successful_tactics_with_states: List[Dict], reason: str, proof_tree_str: str, rb_steps: int) -> Dict[str, Any]:
+    def _execute_rollback(self, successful_tactics_with_states: List[Dict], reason: str, rb_steps: int) -> Dict[str, Any]:
         """
         Execute rollback using the number of steps to rollback.
         
         Args:
             successful_tactics_with_states: List of successful tactic records
             reason: Reason for rollback (from LLM)
-            proof_tree_str: Current proof tree string
             rb_steps: Number of steps to rollback
             
         Returns:
@@ -1067,4 +929,3 @@ class ProofController:
             else:
                 self.logger.warning(f"🔧 Hammer failed with unknown error: {hammer_error}")
             return False
-        

@@ -1,10 +1,8 @@
 """Test CoqInterface.execute_query() results and failure reporting against Rocq."""
 
-import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 import pytest
 
@@ -205,33 +203,3 @@ def test_failed_query_returns_none_with_a_reason():
     # The session must still work afterwards.
     assert coq.execute_query("Check nat") is not None, "a failed query broke the session"
     print("  ✅ session still usable after a failed query")
-
-
-TESTS = [
-    test_unit_query_failures_return_none_with_a_reason,
-    test_unit_empty_search_is_not_a_failure,
-    test_every_query_command_returns_real_content,
-    test_empty_result_is_a_success_not_a_failure,
-    test_failed_query_returns_none_with_a_reason,
-]
-
-
-if __name__ == "__main__":
-    print("🔬 CoqInterface query command tests")
-    print("=" * 60)
-
-    failures = []
-    try:
-        for test in TESTS:
-            try:
-                test()
-            except Exception as e:
-                failures.append((test.__name__, e))
-                print(f"❌ {test.__name__}: {e}")
-    finally:
-        close_interface()
-
-    print(f"\n🏁 {len(TESTS) - len(failures)}/{len(TESTS)} tests passed")
-    for name, error in failures:
-        print(f"   ❌ {name}: {error}")
-    sys.exit(1 if failures else 0)
