@@ -12,7 +12,7 @@ class LLMConfig:
     max_tokens: int = 512
     api_key: Optional[str] = None
     api_base: Optional[str] = None
-    timeout: int = 30
+    timeout: int = 600
     enable_caching: bool = True
 
 @dataclass

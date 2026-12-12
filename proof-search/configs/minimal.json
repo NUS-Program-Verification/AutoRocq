@@ -3,7 +3,7 @@
     "model": "openai/gpt-4.1",
     "temperature": 0.0,
     "max_tokens": 2000,
-    "timeout": 30,
+    "timeout": 600,
     "api_key": null,
     "api_base": null,
     "enable_caching": true

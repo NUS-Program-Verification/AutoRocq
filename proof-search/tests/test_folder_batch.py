@@ -109,8 +109,7 @@ def prove_single_file(
                 )
                 
                 # Check proof status
-                status = coq_interface.get_proof_status()
-                if not status.get("has_proof", False):
+                if not coq_interface.has_active_proof():
                     return False
                 
                 # Extract theorem name (simple extraction from filename)
@@ -122,7 +121,7 @@ def prove_single_file(
             
             finally:
                 if results_dir is not None:
-                    coq_interface.save_result(results_dir, result_name)
+                    (results_dir / result_name).write_text(coq_interface.get_proof_file_content())
                 coq_interface.close()
         
         except Exception as e:

@@ -684,10 +684,11 @@ class Hyp(object):
 
 
 class Goal(object):
-    def __init__(self, hyps: List[Hyp], ty: str, goal_id=None):
+    def __init__(self, hyps: List[Hyp], ty: str, goal_id=None, name: Optional[str] = None):
         self.hyps = hyps
         self.ty = ty
         self.goal_id = goal_id
+        self.name = name
 
     @staticmethod
     def parse(goal: Dict) -> Optional["Goal"]:
@@ -699,9 +700,13 @@ class Goal(object):
                 hyp.pop("def")
         hyps = [Hyp(**hyp) for hyp in goal["hyps"]]
         ty = "" if "ty" not in goal else goal["ty"]
-        evar = (goal.get("info") or {}).get("evar")
+        info = goal.get("info") or {}
+        evar = info.get("evar")
         goal_id = tuple(evar) if isinstance(evar, list) else evar
-        return Goal(hyps, ty, goal_id)
+        # coq-lsp encodes a named goal as ["Id", name].
+        name = info.get("name")
+        name = name[-1] if isinstance(name, list) else name
+        return Goal(hyps, ty, goal_id, name)
 
     def __repr__(self) -> str:
         hyps = list(map(lambda hyp: repr(hyp), self.hyps))

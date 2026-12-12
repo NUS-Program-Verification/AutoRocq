@@ -16,6 +16,8 @@ python3 -m main [proof_file] [options]
 | Argument | Short | Description |
 |---|---|---|
 | `proof_file` | | Path to the Coq `.v` file. Falls back to `proof_file_path` from config if omitted. |
+| `--model` | | LLM model. Overrides the config value. |
+| `--max-tokens` | | Maximum generated tokens per model call, including reasoning tokens. |
 | `--theorem` | `-t` | Specific theorem name to prove. Auto-detected if omitted. |
 | `--config` | `-c` | Path to a JSON configuration file. |
 | `--plan` | `-p` | Path to a proof plan file (plain text). |
@@ -53,7 +55,7 @@ The JSON config file has three top-level sections: `llm`, `coq`, `ablation`, plu
 | `temperature` | float | `0.1` | Sampling temperature. |
 | `max_tokens` | int | `512` | Maximum tokens per LLM response. |
 | `api_key` | string | `null` | API key. Can also be set via env var based on the provider (e.g. `OPENAI_API_KEY`). |
-| `timeout` | int | `30` | LLM request timeout in seconds. |
+| `timeout` | int | `600` | LLM request timeout in seconds. |
 | `enable_caching` | bool | `true` | Enable prompt-level caching for repeated queries. Only applied for [supported providers](https://docs.litellm.ai/docs/completion/prompt_caching). |
 
 #### `coq` — Coq Interface Settings
@@ -121,7 +123,7 @@ The following environment variables are recognized as fallbacks when no config f
     "model": "openai/gpt-4.1",
     "temperature": 0.0,
     "max_tokens": 2000,
-    "timeout": 30,
+    "timeout": 600,
     "api_key": null,
     "api_base": null,
     "enable_caching": true
@@ -152,7 +154,7 @@ The following environment variables are recognized as fallbacks when no config f
     "model": "openai/gpt-4.1",
     "temperature": 0.0,
     "max_tokens": 2000,
-    "timeout": 30,
+    "timeout": 600,
     "api_key": null,
     "api_base": null,
     "enable_caching": true

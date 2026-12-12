@@ -1,8 +1,8 @@
 import re
 
 from prover_backends.interface import ProverInterface
-from prover_backends.types import TacticEffect
-from prover_backends.rocq.text import count_goals, end_sentence, extract_goal_pattern, hints_from_error
+from prover_backends.types import TacticEffect, goal_index
+from prover_backends.rocq.text import GOAL_SELECTOR, count_goals, end_sentence, extract_goal_pattern, hints_from_error
 from .text import _clean_goals_str
 from .prompts import SYSTEM_PROMPT, TACTIC_INSTRUCTION, GUIDELINES, TACTIC_TOOL, QUERY_TOOL
 from .search import RocqContextSearch
@@ -30,6 +30,7 @@ class RocqBackend:
         self._interface = interface
         self._search = None
         self._last_error = None
+        self._last_effect = None
 
     @property
     def source_path(self):
@@ -81,7 +82,7 @@ class RocqBackend:
 
     @staticmethod
     def classify_command(command):
-        if command.startswith(("Search", "Print", "Check", "About")):
+        if command.startswith(("Search", "Print", "Check", "About", "Locate")):
             return "query"
         if command in ("Abort.", "abort."):
             return "abort"
@@ -89,15 +90,25 @@ class RocqBackend:
             return "admission"
         return "tactic"
 
-    @staticmethod
-    def tactic_effect(tactic):
+    def tactic_effect(self, tactic):
+        # A name selects a goal that may be gone once the tactic has run.
+        if self._last_effect is not None:
+            checkpoint, command, effect = self._last_effect
+            if command == tactic and self.matches_checkpoint(checkpoint):
+                return effect
+        return self._infer_effect(tactic)
+
+    def _infer_effect(self, tactic):
         if (re.match(r"^\s*(?:cycle\b|focus\s+\d+\b|unfocus\b)", tactic, re.IGNORECASE)
-                or re.fullmatch(r"\s*(?:\d+\s*:\s*)?[{}]\s*\.?\s*", tactic)):
+                or re.fullmatch(rf"\s*(?:{GOAL_SELECTOR}\s*)?[{{}}]\s*\.?\s*", tactic)):
             return TacticEffect("focus")
         if re.match(r"^\s*all\s*:", tactic, re.IGNORECASE):
             return TacticEffect("all")
-        selector = re.match(r"^\s*(\d+)\s*:", tactic)
-        return TacticEffect("single", int(selector.group(1)) - 1 if selector else 0)
+        if selector := re.match(r"^\s*(\d+)\s*:", tactic):
+            return TacticEffect("single", int(selector.group(1)) - 1)
+        if selector := re.match(r"^\s*\[([^\]\s]+)\]\s*:", tactic):
+            return TacticEffect("single", goal_index(self.get_goals(), selector.group(1)))
+        return TacticEffect("single")
 
     def apply_tactic(self, tactic):
         self._last_error = None
@@ -111,6 +122,7 @@ class RocqBackend:
             self._last_error = "Tactics that hide or restore shelved goals are not supported by proof-tree tracking"
             return False
         checkpoint = self.checkpoint()
+        effect = self._infer_effect(tactic)
         before_ids = {goal.goal_id for goal in self.get_goals()}
         if not self._interface.execute(tactic):
             return False
@@ -123,11 +135,12 @@ class RocqBackend:
         if (state.given_up
                 or before_ids.intersection(goal.goal_id for goal in state.shelved)):
             self._last_error = "Tactic was reverted because a goal was shelved or given up"
-        elif self.tactic_effect(tactic).kind == "all" and state.goals:
+        elif effect.kind == "all" and state.goals:
             self._last_error = "The 'all:' tactical was reverted because it did not close every open goal"
         if self._last_error:
             self.restore(checkpoint)
             return False
+        self._last_effect = self.checkpoint(), tactic, effect
         return True
 
     def get_last_error(self):

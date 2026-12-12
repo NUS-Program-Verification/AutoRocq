@@ -13,6 +13,8 @@ class BackendCase:
     """Fixtures for proving that P implies P and P.
 
     The two branch goals must have identical text and different IDs.
+    name_goals creates the same two goals named "left" and "right"; solve_named
+    closes "right" by name.
     queries maps each query kind the prover offers to its command; query_fragments
     holds expected output per kind, with None for query.
     verify_export must use the prover to reject unfinished or admitted proofs.
@@ -28,6 +30,8 @@ class BackendCase:
     solve_one: str
     solve_second: str
     solve_all: str
+    name_goals: str
+    solve_named: str
     rejected: dict[str, str]
     query: str
     invalid_query: str

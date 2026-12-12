@@ -7,22 +7,6 @@ import main as main_module
 from prover_backends.rocq.setup import clean_proof_file
 from tests.test_utils import create_coq_interface
 from utils.logger import setup_logger
-from prover_backends.rocq.scratch import ScratchProof
-
-
-def test_save_uses_flat_numeric_suffixes(tmp_path):
-    source = tmp_path / "a.v"
-    source.write_text("Theorem a : True. Proof. exact I. Qed.")
-    results = tmp_path / "results"
-
-    scratch = ScratchProof(source)
-    scratch.open()
-    try:
-        saved = [scratch.save(results) for _ in range(3)]
-    finally:
-        scratch.close()
-
-    assert [path.name for path in saved] == ["a.v", "a.1.v", "a.2.v"]
 
 
 def test_close_preserves_source_and_removes_scratch_artifacts(tmp_path):
