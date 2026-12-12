@@ -1,3 +1,5 @@
+import pytest
+
 from main import setup_output_directory
 from prover_backends.rocq.scratch import ScratchProof
 
@@ -59,6 +61,16 @@ def test_rollback_summary_totals_every_proof_with_rollbacks(tmp_path):
     assert summary["success"] == "2/2 rollback proofs succeeded"
     assert (summary["successful_tactics"], summary["failed_tactics"], summary["total_steps"]) == (4, 2, 6)
     assert summary["proving_time_seconds"] == 2.0
+
+
+def test_an_old_coq_config_section_is_reported_not_ignored(tmp_path):
+    import json
+    from utils.config import ProofAgentConfig
+
+    old = tmp_path / "old.json"
+    old.write_text(json.dumps({"llm": {}, "coq": {"timeout": 60}}))
+    with pytest.raises(ValueError, match="'prover'.*'rocq'"):
+        ProofAgentConfig.from_file(str(old))
 
 
 def test_harvest_keeps_the_agents_progress_after_the_session_dies(tmp_path):

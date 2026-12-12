@@ -8,9 +8,11 @@
     "api_base": null,
     "enable_caching": true
   },
-  "coq": {
+  "prover": {
     "timeout": 60,
-    "max_steps": 100,
+    "max_steps": 100
+  },
+  "rocq": {
     "workspace": null,
     "library_paths": [
       {

@@ -4,7 +4,7 @@
 import pytest
 
 
-from prover_backends.rocq.search import ResultReducer
+from prover_backends.results import ResultReducer
 
 GOAL = "forall n m : Z, Z.add n m = Z.add m n"
 
@@ -130,3 +130,16 @@ def test_ranking_keeps_every_entry():
 def test_without_a_goal_there_is_nothing_to_rank_against():
     entries = [entry("add_lemma_b", module="Z"), entry("add_lemma_a")]
     assert ResultReducer()._rank_entries(entries, "") == entries
+
+
+def test_bare_name_list_is_ranked_like_a_signature_list():
+    """Lean's name search returns qualified names only, one per line."""
+    names = [f"Lean.Elab.Filler.lemma_{i:04d}" for i in range(200)] + ["Z.add_comm"]
+    top = summarized(ResultReducer(), "\n".join(names))
+    assert len(top) == 10
+    assert top[0] == "1. Z.add_comm"
+
+
+def test_name_list_parsing_never_overrides_signature_output():
+    lines = ["Z.add_comm: forall n m : Z, Z.add n m = Z.add m n", "Z.add_assoc"]
+    assert ResultReducer()._parse_name_list(lines) == []

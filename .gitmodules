@@ -1,3 +1,6 @@
 [submodule "AutoRocq-bench"]
 	path = AutoRocq-bench
 	url = https://github.com/NUS-Program-Verification/AutoRocq-bench
+[submodule "NTP4VC"]
+	path = NTP4VC
+	url = https://github.com/xqyww123/NTP4VC.git

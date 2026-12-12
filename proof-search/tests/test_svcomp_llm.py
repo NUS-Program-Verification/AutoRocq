@@ -116,10 +116,10 @@ def test_llm_proof_generation_with_controller():
         if not config.llm.api_key:
             pytest.skip("requires an LLM API key")
         print(f"✅ Loaded configuration from {config_file}")
-        print(f"📚 Library paths configured: {len(config.coq.library_paths)}")
-        for lib in config.coq.library_paths:
+        print(f"📚 Library paths configured: {len(config.rocq.library_paths)}")
+        for lib in config.rocq.library_paths:
             print(f"   - {lib['name']}: {lib['path']}")
-        print(f"⚙️ Auto setup CoqProject: {config.coq.auto_setup_coqproject}")
+        print(f"⚙️ Auto setup CoqProject: {config.rocq.auto_setup_coqproject}")
         
         # Initialize RocqInterface using configuration
         coq_interface = create_coq_interface(coq_file, config=config)

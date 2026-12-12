@@ -48,8 +48,8 @@ def open_proof():
     """
     config = configure_test_library(ProofAgentConfig.from_file(str(config_file)))
     coq_file = temp_example_copy("main_loop_invariant_2_established_Coq.v")
-    library = config.coq.library_paths[0]
-    workspace = Path(config.coq.workspace)
+    library = config.rocq.library_paths[0]
+    workspace = Path(config.rocq.workspace)
     (workspace / "_CoqProject").write_text(
         f"-R {library['path']} {library['name']}\n"
     )

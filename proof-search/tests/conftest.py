@@ -39,6 +39,12 @@ def coq():
 
 def pytest_addoption(parser):
     parser.addoption(
+        "--runlean",
+        action="store_true",
+        default=False,
+        help="run native Lean and Pantograph tests (requires built Lake projects)",
+    )
+    parser.addoption(
         "--runllm",
         action="store_true",
         default=False,
@@ -58,6 +64,9 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers", "experiment: mark a full experiment excluded from regular test runs"
+    )
+    config.addinivalue_line(
+        "markers", "lean: needs the Lean toolchain; select with -m lean and run with --runlean"
     )
 
 

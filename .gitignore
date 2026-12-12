@@ -39,3 +39,6 @@ proof-search/examples/coqpyt_aux_*
 proof-search/configs/local.json
 
 *_autorocq_*.v
+
+# Local API credentials
+.api/

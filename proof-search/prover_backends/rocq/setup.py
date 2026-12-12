@@ -13,20 +13,20 @@ def create_backend(args, config, logger):
     The interface is closed, removing its working copy, if setup fails.
     """
     # Process library paths from command line
-    library_paths = config.coq.library_paths
+    library_paths = config.rocq.library_paths
     if args.library_path:
         for path, name in args.library_path:
             library_paths.append({"path": path, "name": name})
             logger.info(f"   Added library path from CLI: {path} -> {name}")
 
     # Process extra CoqProject options from command line
-    coqproject_extra_options = config.coq.coqproject_extra_options
+    coqproject_extra_options = config.rocq.coqproject_extra_options
     if args.coqproject_option:
         coqproject_extra_options.extend(args.coqproject_option)
         logger.info(f"   Added CoqProject options from CLI: {args.coqproject_option}")
 
     # Set workspace - use file directory if not specified
-    workspace = args.workspace or config.coq.workspace
+    workspace = args.workspace or config.rocq.workspace
     if not workspace:
         workspace = str(Path(args.proof_file).parent)
         logger.info(f"   Using file directory as workspace: {workspace}")
@@ -35,15 +35,15 @@ def create_backend(args, config, logger):
         logger.info(f"📚 Configuring libraries:")
         for lib in library_paths:
             logger.info(f"   - {lib['name']}: {lib['path']}")
-        logger.info(f"🔧 Auto setup CoqProject: {config.coq.auto_setup_coqproject}")
+        logger.info(f"🔧 Auto setup CoqProject: {config.rocq.auto_setup_coqproject}")
 
     interface = RocqInterface(
         file_path=args.proof_file,
         workspace=workspace,
         library_paths=library_paths,
-        auto_setup_coqproject=config.coq.auto_setup_coqproject,
+        auto_setup_coqproject=config.rocq.auto_setup_coqproject,
         coqproject_extra_options=coqproject_extra_options,
-        timeout=config.coq.timeout
+        timeout=config.prover.timeout
     )
 
     try:

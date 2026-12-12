@@ -16,14 +16,18 @@ class LLMConfig:
     enable_caching: bool = True
 
 @dataclass
-class CoqConfig:
-    """Configuration for Coq interface."""
+class ProverConfig:
+    """Settings shared by every prover backend."""
     timeout: int = 10
     max_steps: int = 50
     proof_file_path: str = "proof.v"  # This will be updated at runtime
+
+
+@dataclass
+class RocqConfig:
+    """Settings used only by the Rocq backend."""
     coq_path: Optional[str] = None
     workspace: Optional[str] = None
-    # NEW: Generic library configuration
     library_paths: List[Dict[str, str]] = field(default_factory=list)
     # Format: [{"path": "/abs/path/to/lib", "name": "libname"}, ...]
     auto_setup_coqproject: bool = True
@@ -39,7 +43,8 @@ class InteractiveConfig:
 class ProofAgentConfig:
     """Main configuration for the proof agent."""
     llm: LLMConfig
-    coq: CoqConfig
+    prover: ProverConfig
+    rocq: RocqConfig = field(default_factory=RocqConfig)
     interactive: InteractiveConfig = field(default_factory=InteractiveConfig)
 
     # General settings
@@ -70,12 +75,18 @@ class ProofAgentConfig:
         
         with open(config_path, 'r') as f:
             config_dict = json.load(f)
+        if "coq" in config_dict:
+            raise ValueError(
+                f"{config_path}: the 'coq' section is now 'prover' (timeout, max_steps, "
+                "proof_file_path) and 'rocq' (workspace, library_paths, auto_setup_coqproject, "
+                "coqproject_extra_options)")
         
         # --- Parse ablation toggles if present ---
         ablation = config_dict.get("ablation", {})
         return cls(
             llm=LLMConfig(**config_dict.get('llm', {})),
-            coq=CoqConfig(**config_dict.get('coq', {})),
+            prover=ProverConfig(**config_dict.get('prover', {})),
+            rocq=RocqConfig(**config_dict.get('rocq', {})),
             interactive=InteractiveConfig(**config_dict.get('interactive', {})),
             log_level=config_dict.get("log_level", "INFO"),
             log_file=config_dict.get("log_file"),
@@ -95,7 +106,7 @@ class ProofAgentConfig:
         """Create default configuration."""
         return cls(
             llm=LLMConfig(),
-            coq=CoqConfig(),
+            prover=ProverConfig(),
         )
     
     @classmethod
@@ -109,13 +120,13 @@ class ProofAgentConfig:
         if os.getenv('LLM_TEMPERATURE'):
             config.llm.temperature = float(os.getenv('LLM_TEMPERATURE'))
             
-        # Coq settings
+        # Prover settings
         if os.getenv('COQ_PATH'):
-            config.coq.coq_path = os.getenv('COQ_PATH')
+            config.rocq.coq_path = os.getenv('COQ_PATH')
         if os.getenv('PROOF_FILE_PATH'):
-            config.coq.proof_file_path = os.getenv('PROOF_FILE_PATH')
+            config.prover.proof_file_path = os.getenv('PROOF_FILE_PATH')
         if os.getenv('COQ_WORKSPACE'):
-            config.coq.workspace = os.getenv('COQ_WORKSPACE')
+            config.rocq.workspace = os.getenv('COQ_WORKSPACE')
             
         # General settings
         if os.getenv('LOG_LEVEL'):
@@ -132,7 +143,8 @@ class ProofAgentConfig:
         
         config_dict = {
             'llm': asdict(self.llm),
-            'coq': asdict(self.coq),
+            'prover': asdict(self.prover),
+            'rocq': asdict(self.rocq),
             'enable_rollback': self.enable_rollback,
             'log_level': self.log_level,
             'log_file': self.log_file,
