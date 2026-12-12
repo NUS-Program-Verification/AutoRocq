@@ -1,6 +1,5 @@
 """Test live Rocq searches and deterministic result reduction."""
 
-import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -8,12 +7,10 @@ import pytest
 
 # Add the parent directory to the path so we can import from agent
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from agent.context_manager import ContextManager
 from agent.context_search import ContextSearch, ResultReducer, SearchResult
 from agent.proof_controller import ProofController
-from backend.coq_interface import CoqInterface
 from tests.test_utils import configure_test_library, temp_example_copy, create_coq_interface
 from utils.config import ProofAgentConfig
 from utils.logger import setup_logger
@@ -430,41 +427,3 @@ def test_reduction_bands():
         if expected == "none":
             assert reduced == content, f"{size} chars must be passed through untouched"
         print(f"  ✅ {size:5d} chars {query_type:18} -> {label:26} {len(reduced):5d} out")
-
-
-TESTS = [
-    test_failed_command_search_preserves_the_error,
-    test_context_manager_distinguishes_failure_from_empty_results,
-    test_proof_controller_logs_query_status,
-    test_coq_setup,
-    test_query_commands_return_real_results,
-    test_command_search_returns_real_content,
-    test_large_results_are_summarized,
-    test_a_search_with_no_hits_reports_no_results,
-    test_goal_context_changes_the_summary,
-    test_keyword_extraction,
-    test_goal_context_reranks_entries,
-    test_reduction_bands,
-]
-
-
-if __name__ == "__main__":
-    print("🚀 Starting Context Search Tests")
-    print("=" * 90)
-
-    failures = []
-    try:
-        for test in TESTS:
-            try:
-                test()
-            except Exception as e:
-                failures.append((test.__name__, e))
-                print(f"❌ {test.__name__}: {e}")
-    finally:
-        close_interface()
-
-    print("\n" + "=" * 90)
-    print(f"🏁 {len(TESTS) - len(failures)}/{len(TESTS)} tests passed")
-    for name, error in failures:
-        print(f"   ❌ {name}: {error}")
-    sys.exit(1 if failures else 0)

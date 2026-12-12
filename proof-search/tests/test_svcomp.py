@@ -1,13 +1,10 @@
-import sys
 from pathlib import Path
 
 import pytest
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
-from backend.coq_interface import CoqInterface
 from utils.config import ProofAgentConfig
 from tests.test_utils import (
     create_coq_interface,
@@ -195,18 +192,3 @@ def test_proof_with_correct_tactics():
             
     except Exception as e:
         pytest.fail(f"scripted SV-COMP proof failed: {e}")
-
-if __name__ == "__main__":
-    print("=" * 70)
-    print("🧪 Proof Search Agent SV-COMP Testing (Config-Based with File Cleaning)")
-    print("=" * 70)
-    
-    # Check if config file exists
-    if not config_file.exists():
-        print(f"❌ Config file not found: {config_file}")
-        print("💡 Please create the config file with library_paths configuration")
-        sys.exit(1)
-    
-    # Test proof with correct tactics using agent APIs and config
-    print("🧪 Testing proof with agent APIs using config file...")
-    test_proof_with_correct_tactics()

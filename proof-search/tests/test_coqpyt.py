@@ -1,15 +1,11 @@
 """coqpyt's append_step/pop_step contract, driven straight through ProofFile."""
 
-import sys
 from pathlib import Path
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 from coqpyt.coq.exceptions import InvalidChangeException
-from coqpyt.coq.proof_file import ProofFile
 from tests.test_utils import temp_example_copy, create_proof_file
 
 # `reflexivity.` alone closes example.v's goal; this route goes through both

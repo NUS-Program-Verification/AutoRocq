@@ -354,7 +354,7 @@ def test_live_controller_rollback_restores_coqpyt_and_tree_together(tmp_path):
             ]
         ]
 
-        result = controller._execute_rollback(states, "test", "", 1)
+        result = controller._execute_rollback(states, "test", 1)
         assert result["success"], result
         assert [str(goal.ty) for goal in interface.get_subgoals()] == ["A", "B", "C"]
         assert_frontier_matches_coqpyt(controller, interface)
@@ -363,7 +363,6 @@ def test_live_controller_rollback_restores_coqpyt_and_tree_together(tmp_path):
         result = controller._execute_rollback(
             kept_states,
             "test",
-            "",
             len(kept_states),
         )
         assert result["success"], result
@@ -561,7 +560,7 @@ def test_rollback_to_active_focus_restores_the_focused_frontier_order(tmp_path):
         ]
         focused_nodes = list(controller.proof_tree.open_subgoals)
 
-        result = controller._execute_rollback(states, "test", "", 1)
+        result = controller._execute_rollback(states, "test", 1)
 
         assert result["success"], result
         assert controller.proof_tree.open_subgoals == [
@@ -617,7 +616,7 @@ def test_rollback_after_focus_restoration_keeps_the_background_goal(tmp_path):
         ]
         c_node = controller.proof_tree.open_subgoals[0]
 
-        result = controller._execute_rollback(states, "test", "", 1)
+        result = controller._execute_rollback(states, "test", 1)
 
         assert result["success"], result
         assert [str(goal.ty) for goal in interface.get_subgoals()] == ["C"]
@@ -796,7 +795,7 @@ def test_shared_witness_refreshes_all_branches_and_survives_rollback(tmp_path, n
         assert [(node.goals_after, node.hypotheses_after) for node in nodes_before] == snapshots
         assert "?n" not in controller.proof_tree.get_proof_tree_string()
 
-        result = controller._execute_rollback(states, "", "", 1)
+        result = controller._execute_rollback(states, "", 1)
         assert result["success"], result
         assert_frontier_matches_coqpyt(controller, interface)
         assert all("?n" in goal for goal in open_goals(controller))
