@@ -252,6 +252,20 @@ def test_interactive_selected_goal_keeps_tree_in_sync(case, tmp_path, monkeypatc
     case.verify_export(case.backend.get_proof_file_content())
 
 
+def test_named_goal_selector_attaches_to_that_goal_in_the_tree(case, tmp_path, monkeypatch):
+    controller = controller_for(case, tmp_path)
+    monkeypatch.setattr(InteractiveSessionManager, "_setup_readline", lambda self: None)
+    session = InteractiveSessionManager(controller)
+    for command in (case.introduce, case.name_goals):
+        session._do_user_tactic(command, silent=True)
+    before = case.backend.get_goals()
+    assert [goal.name for goal in before] == ["left", "right"]
+    session._do_user_tactic(case.solve_named, silent=True)
+    assert case.backend.get_goals() == before[:1]
+    assert case.backend.tactic_effect(case.solve_named) == TacticEffect("single", 1)
+    assert [node.goal_id for node in controller.proof_tree.open_subgoals] == [before[0].goal_id]
+
+
 def test_broad_search_is_reduced_before_reaching_the_model(case):
     before = observe(case.backend)
     result = case.backend.search(case.broad_search)

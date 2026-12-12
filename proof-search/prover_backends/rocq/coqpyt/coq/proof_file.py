@@ -1124,3 +1124,12 @@ class ProofFile(CoqFile):
     def close(self):
         super().close()
         self.__aux_file.close()
+
+    def kill(self):
+        """Stop both coq-lsp servers without the LSP shutdown, which a stuck server never answers."""
+        for client in (self.coq_lsp_client, self.__aux_file.coq_lsp_client):
+            client.lsp_endpoint.stop()
+            client.proc.kill()
+            client.proc.wait()
+        if os.path.exists(self.__aux_file.path):
+            os.remove(self.__aux_file.path)

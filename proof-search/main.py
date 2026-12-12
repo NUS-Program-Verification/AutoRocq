@@ -45,6 +45,10 @@ Examples:
         help="Path to the Coq proof file (.v). If not specified, uses proof_file_path from config."
     )
     
+    parser.add_argument("--model", help="LLM model, overriding the configuration")
+    parser.add_argument("--max-tokens", type=int,
+                        help="Maximum generated tokens per model call, including reasoning tokens")
+
     parser.add_argument(
         "--theorem", "-t",
         help="Specific theorem name to prove (if not specified, proves current theorem in file)"
@@ -153,6 +157,9 @@ def validate_arguments(args, config: ProofAgentConfig) -> bool:
     if args.max_steps is not None and args.max_steps <= 0:
         print(f"Error: max-steps must be positive, got {args.max_steps}")
         return False
+    if args.max_tokens is not None and args.max_tokens <= 0:
+        print("Error: max-tokens must be positive")
+        return False
     
     return True
 
@@ -174,6 +181,7 @@ def initialize_components(args, config: ProofAgentConfig, logger) -> Dict[str, A
     """Initialize all proof agent components."""
     logger.info("Initializing proof agent components...")
     
+    interface = None
     try:
         interface, backend = create_backend(args, config, logger)
 
@@ -198,7 +206,7 @@ def initialize_components(args, config: ProofAgentConfig, logger) -> Dict[str, A
             api_key=getattr(config.llm, 'api_key', None),
             api_base=getattr(config.llm, 'api_base', None),
             max_tokens=getattr(config.llm, 'max_tokens', 2000),
-            timeout=getattr(config.llm, 'timeout', 30),
+            timeout=config.llm.timeout,
             history_file=str(history_file),
             enable_history_context=config.enable_history_context,
             enable_context_search=config.enable_context_search,
@@ -231,6 +239,8 @@ def initialize_components(args, config: ProofAgentConfig, logger) -> Dict[str, A
         }
         
     except Exception as e:
+        if interface is not None:
+            interface.close()
         logger.error(f"Failed to initialize components: {e}")
         import traceback
         traceback.print_exc()
@@ -304,7 +314,19 @@ def _harvest_proof(components, output_dir, logger):
         return
     assert output_dir is not None, "output_dir must be resolved before harvesting"
     try:
-        interface.save_result(output_dir)
+        destination = Path(output_dir) / Path(interface.source_path).name
+        stem, suffix = destination.stem, destination.suffix
+        counter = 1
+        while destination.exists():
+            destination = destination.with_name(f"{stem}.{counter}{suffix}")
+            counter += 1
+        # A live session exports content that compiles even when unfinished; a dead one leaves only
+        # the working file, whose open Rocq proof has no Admitted.
+        if interface.is_loaded():
+            destination.write_text(interface.get_proof_file_content())
+        else:
+            destination.write_bytes(Path(interface.file_path).read_bytes())
+        logger.info(f"Saved resulting proof: {destination}")
     except Exception as e:
         logger.warning(f"Could not save the resulting proof: {e}")
 
@@ -362,6 +384,8 @@ def main():
     config.coq.proof_file_path = args.proof_file
     
     # Override config with command line arguments ONLY if they were explicitly provided
+    config.llm.model = args.model or config.llm.model
+    config.llm.max_tokens = args.max_tokens or config.llm.max_tokens
     config.coq.max_steps = args.max_steps or config.coq.max_steps
     config.log_level = args.log_level or config.log_level
     if not config.log_file:

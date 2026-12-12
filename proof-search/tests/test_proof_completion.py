@@ -1,4 +1,6 @@
+
 import pytest
+
 
 from tests.test_utils import temp_example_copy, create_coq_interface
 
@@ -161,11 +163,11 @@ def test_the_agents_completion_check_fires_only_once_the_proof_is_closed(coq):
     assert agent_sees_success(), "the finished proof was not recognised"
 
 
-def test_get_proof_status_reports_a_proved_file_as_complete(coq):
+def test_completion_status_reports_a_proved_file_as_finalized(coq):
     close_the_goals(coq)
     assert coq.apply_qed(), f"Qed refused: {coq.get_last_error()}"
 
-    assert coq.get_proof_status()["is_complete"], coq.get_proof_status()
+    assert coq.completion_status().finalized
 
 
 def test_closing_one_proof_in_a_file_that_has_two(two_proofs):

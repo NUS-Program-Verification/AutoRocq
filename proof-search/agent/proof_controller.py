@@ -394,8 +394,11 @@ class ProofController:
                             tactic_content = self.backend.automation_tactic
 
                     if not success:
-                        prompt += f"Tactic application failed with error: {failed_error}\n"
-                        prompt += self.backend.error_hint(tactic_content, failed_error)
+                        if self.enable_error_feedback:
+                            prompt += f"Tactic application failed with error: {failed_error}\n"
+                            prompt += self.backend.error_hint(tactic_content, failed_error)
+                        else:
+                            prompt += "Tactic application failed.\n"
                         if consecutive_errors > self.max_errors:
                             prompt += "\nIf errors persist, you may consider using other available tools."
                         prompt += self._provide_history_feedback(consecutive_errors)
@@ -515,7 +518,8 @@ class ProofController:
                 hypotheses_before=state['hypotheses_before'],
                 hypotheses_after=state['hypotheses_after'],
                 theorem_name=self.current_theorem_name,
-                step_number=state['step_number']
+                step_number=state['step_number'],
+                source=state.get('source', 'agent'),
             )
 
     def _handle_successful_tactic(self, successful_tactic, subgoals_before, subgoals_after, goals_before, goals_after, hypotheses_before, hypotheses_after) -> Dict[str, Any]:

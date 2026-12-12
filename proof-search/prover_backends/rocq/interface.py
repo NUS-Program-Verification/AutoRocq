@@ -1,13 +1,13 @@
 import atexit
 import os
 import re
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Optional
 from dataclasses import dataclass
 from prover_backends.types import CompletionStatus, Goal, GoalState
 from prover_backends.rocq.text import end_sentence, extract_essential_proof_content
 from prover_backends.rocq.coqpyt.coq.proof_file import ProofFile
 from prover_backends.rocq.coqpyt.coq.exceptions import InvalidChangeException
-from prover_backends.rocq.coqpyt.lsp.structs import DiagnosticSeverity
+from prover_backends.rocq.coqpyt.lsp.structs import DiagnosticSeverity, ErrorCodes, ResponseError
 from pathlib import Path
 from utils.logger import setup_logger, clean_ansi_codes
 from prover_backends.rocq.scratch import ScratchProof
@@ -32,13 +32,9 @@ class RocqInterface:
                  coqproject_extra_options: Optional[List[str]] = None,
                  timeout: int = 10):
         """
-        Initialize Coq interface.
-        
-        NEW PARAMETERS:
-        - library_paths: List of library mappings [{"path": "/path", "name": "libname"}, ...]
-        - auto_setup_coqproject: Whether to automatically create/update _CoqProject
-        - coqproject_extra_options: Additional options for _CoqProject
-
+        library_paths: library mappings [{"path": "/path", "name": "libname"}, ...]
+        auto_setup_coqproject: whether to create or update _CoqProject
+        coqproject_extra_options: additional options for _CoqProject
         """
         self._checkpoints = []
         self.logger = setup_logger("RocqInterface")
@@ -73,12 +69,6 @@ class RocqInterface:
         if self.auto_setup_coqproject and (self.library_paths or self.coqproject_extra_options):
             self._setup_coqproject()
 
-        self.dangerous_tactic_patterns = [
-            r'repeat\s*\(',           # repeat tactics can loop infinitely
-            r'do\s+\d{3,}',           # do with large numbers
-            r'apply.*with.*-?\d{7,}', # apply with very large numbers
-        #   r'rewrite.*\*',           # rewrite with wildcard can be expensive
-        ]
 
     def is_loaded(self):
         return self.proof_file is not None
@@ -93,7 +83,8 @@ class RocqInterface:
         return proof
 
     def get_step_count(self):
-        return len(self._proof().steps) - 1
+        proof = self._proof()
+        return len(proof.steps) - 1 - self._last_step_is_terminator(proof)
 
     def _steps(self):
         proof = self._proof()
@@ -138,7 +129,7 @@ class RocqInterface:
 
     @staticmethod
     def normalize_goal(goal):
-        return Goal(goal.goal_id, str(goal.ty).strip(), RocqInterface.format_hypotheses(goal))
+        return Goal(goal.goal_id, str(goal.ty).strip(), RocqInterface.format_hypotheses(goal), goal.name)
 
     def get_goal_state(self):
         if self._last_step_is_terminator(self._current_proof()):
@@ -284,10 +275,24 @@ class RocqInterface:
             return True
             
         except Exception as e:
+            # coqpyt's own exception is often a downstream symptom (e.g. an
+            # IndexError after a failed Require), so report Rocq's errors too.
+            rocq_errors = self._file_errors()
             self._close_session()
-            self.last_error = f"Failed to load file: {str(e)}"
+            self.last_error = f"Failed to load file: {str(e)}{rocq_errors}"
             self.logger.error(self.last_error)
             return False
+
+    def _file_errors(self, limit: int = 3) -> str:
+        try:
+            errors = self.proof_file.errors if self.proof_file else []
+        except Exception as e:
+            return f"\n  (Rocq diagnostics unavailable: {e})"
+        lines = [f"line {error.range.start.line + 1}: {error.message.strip()}"
+                 for error in errors[:limit]]
+        if len(errors) > limit:
+            lines.append(f"... and {len(errors) - limit} more")
+        return "".join(f"\n  {line}" for line in lines)
 
     def get_unproven_proof(self):
         """Return the first unproven/admitted proof."""
@@ -325,16 +330,7 @@ class RocqInterface:
         if not self.proof_file:
             return
 
-        if hasattr(self.proof_file, "invalidate_goal_cache"):
-            self.proof_file.invalidate_goal_cache()
-            return
-
-        # Backward-compatible fallback for proof file implementations that do not
-        # expose a public invalidation API.
-        try:
-            self.proof_file._ProofFile__last_end_pos = None
-        except Exception:
-            pass
+        self.proof_file.invalidate_goal_cache()
 
     def _invalidate_goal_caches(self):
         self._invalidate_cached_goal_state()
@@ -482,45 +478,9 @@ class RocqInterface:
         raw_hypotheses = self.get_raw_hypothesis()
         return clean_ansi_codes(raw_hypotheses)
 
-    def is_dangerous_tactic(self, tactic: str) -> bool:
-        """Check if a tactic might cause timeout or infinite loops."""
-        import re
-        tactic_lower = tactic.lower().strip()
-        
-        for pattern in self.dangerous_tactic_patterns:
-            if re.search(pattern, tactic_lower):
-                return True
-        return False
-    
-    def sanitize_tactic(self, tactic: str) -> str:
-        """Replace dangerous tactic patterns with safer alternatives."""
-        import re
-        
-        original = tactic
-        
-        # Replace dangerous repeat patterns
-        tactic = re.sub(r'repeat\s*\([^)]*Z\.le_[^)]*\)', 'lia', tactic)
-        tactic = re.sub(r'repeat\s*\([^)]*apply[^)]*-?\d{7,}[^)]*\)', 'lia', tactic)
-        
-        # Replace complex arithmetic with lia
-        if re.search(r'apply.*Z\.le.*with.*-?\d{7,}', tactic):
-            tactic = 'lia'
-        
-        # Log replacements
-        if tactic != original:
-            self.logger.debug(f"🔧 Sanitized tactic: '{original}' → '{tactic}'")
-        
-        return tactic
-    
     def apply_tactic(self, tactic: str) -> bool:
-        """Apply tactic with danger checking."""
-        # Sanitize before applying
-        tactic = self.sanitize_tactic(tactic)
-        
-        # Check if still dangerous after sanitization
-        if self.is_dangerous_tactic(tactic):
-            return False
-        
+        """Apply a tactic; a timeout or server crash restores the previous step."""
+        text_before = checkpoint_before = None
         try:
             self.last_error = None
             
@@ -541,6 +501,8 @@ class RocqInterface:
             if tactic_clean.strip() == '}':
                 tactic_clean = ' }'
             
+            text_before = Path(self.file_path).read_text()
+            checkpoint_before = self.checkpoint()
             try:
                 # Apply the tactic with proper spacing
                 self.logger.debug(f"➡️ Applying tactic: {tactic_clean}")
@@ -595,16 +557,33 @@ class RocqInterface:
                 return False
             
         except Exception as e:
+            stopped = isinstance(e, ResponseError) and e.code in (
+                ErrorCodes.ServerTimeout.value, ErrorCodes.ServerQuit.value)
+            if stopped and text_before is not None:
+                self._recover(text_before, checkpoint_before)
+                cause = (f"timed out after {self.timeout}s" if e.code == ErrorCodes.ServerTimeout.value
+                         else "stopped the Rocq server")
+                self.last_error = f"Tactic '{tactic}' {cause}; the proof is back at the previous step."
+                self.logger.warning(self.last_error)
+                return False
             error_clean = str(e).replace('\n', ' ')
             self.last_error = f"Error applying tactic '{tactic}': {error_clean}"
             self.logger.error(self.last_error)
-            
-            # Abort if Coq server quit
-            # (<ErrorCodes.ServerQuit: -32003>, 'Server quit')
-            if 'quit' in error_clean.lower():
-                raise RocqSessionDesync("Coq server quit unexpectedly.")
-            
+            if stopped:
+                raise RocqSessionDesync("Rocq server stopped unexpectedly.")
             return False
+
+    def _recover(self, text, checkpoint):
+        """Restart coq-lsp on the working file as it was before the command that stopped it."""
+        checkpoints = self._checkpoints[:self._checkpoints.index(checkpoint) + 1]
+        steps = tuple(node.command for node in checkpoints[1:])
+        self.proof_file.kill()
+        self.proof_file = None
+        Path(self.file_path).write_text(text)
+        if not self.load() or self._steps()[1] != steps:
+            raise RocqSessionDesync(f"Cannot restore the Rocq session: {self.last_error}")
+        # Verified replay retains live checkpoint identities across server replacement.
+        self._checkpoints = checkpoints
 
     def _collect_error_from_multiple_sources(self, tactic: str, exception: Exception) -> str:
         """
@@ -900,14 +879,10 @@ class RocqInterface:
             atexit.unregister(self._scratch_cleanup)
             self._scratch_cleanup()
     
-    def save_result(self, dest_dir, name: Optional[str] = None):
-        """Copy the proof the agent produced into dest_dir. Returns the path."""
-        return self._scratch.save(dest_dir, name)
-
     def force_close(self):
         try:
             self.logger.info("Forcing coq-lsp shutdown...")
-            self.proof_file.coq_lsp_client.lsp_endpoint.stop()
+            self.proof_file.kill()
         except Exception as e:
             self.logger.warning(f"Error during forceful close: {e}")
     
@@ -1133,27 +1108,6 @@ class RocqInterface:
         except Exception:
             return False
 
-    def get_proof_status(self) -> Dict[str, Any]:
-        """Get comprehensive status of the current proof."""
-        try:
-            return {
-                "has_proof": self.proof is not None,
-                "proof_steps": len(self.proof.steps) if self.proof else 0,
-                "is_complete": self.is_proof_complete(),
-                "current_goals": self.get_goal_str(),
-                "has_error": self.last_error is not None,
-                "last_error": self.last_error
-            }
-        except Exception as e:
-            return {
-                "has_proof": False,
-                "proof_steps": 0,
-                "is_complete": False,
-                "current_goals": f"Error: {str(e)}",
-                "has_error": True,
-                "last_error": str(e)
-            }
-
     def is_ready_for_qed(self) -> bool:
         """Whether the proof could be closed now, without changing the file."""
         try:
@@ -1250,50 +1204,37 @@ class RocqInterface:
                 'error': str(e)
             }
 
+    def _with_admitted(self, text: str) -> str:
+        # coqpyt also indexes a line by the position's character offset.
+        end = self._proof().steps[-1].ast.range.end
+        lines = text.split("\n")
+        line = lines[end.line]
+        lines[end.line] = line[:end.character] + "\nAdmitted." + line[end.character:]
+        return "\n".join(lines)
+
     def get_proof_file_content(self) -> str:
         """
         Return the current content of the proof file after cleaning ANSI codes.
-        This includes all statements, definitions, and current proof steps.
+        An unfinished proof ends with Admitted., so the content always compiles.
         """
-        try:
-            if not self.proof_file:
-                self.logger.error("No proof file loaded")
-                return ""
-            
-            # Get the raw content from the proof file
-            raw_content = ""
-            
-            # Method 1: Try to get content from the proof file object
-            if hasattr(self.proof_file, 'content'):
-                raw_content = str(self.proof_file.content)
-            elif hasattr(self.proof_file, '_content'):
-                raw_content = str(self.proof_file._content)
-            elif hasattr(self.proof_file, 'read'):
-                raw_content = self.proof_file.read()
-            else:
-                # Method 2: Fallback to reading from file path
-                try:
-                    with open(self.file_path, 'r', encoding='utf-8') as f:
-                        raw_content = f.read()
-                    self.logger.debug("Read content from file path as fallback")
-                except Exception as file_error:
-                    self.logger.warning(f"Failed to read from file path: {file_error}")
-                    return f"Error: Cannot access proof file content - {str(file_error)}"
-            
-            # Clean ANSI codes from the content
-            clean_content = clean_ansi_codes(raw_content)
-            
-            # Log successful content retrieval
-            content_lines = len(clean_content.split('\n'))
-            content_chars = len(clean_content)
-            self.logger.debug(f"Retrieved proof file content: {content_lines} lines, {content_chars} characters")
-            
-            return clean_content
-            
-        except Exception as e:
-            error_msg = f"Error getting proof file content: {str(e)}"
-            self.logger.error(error_msg)
-            return f"Error: {error_msg}"
+        if not self.proof_file:
+            self.logger.error("No proof file loaded")
+            return ""
+
+        with open(self.file_path, 'r', encoding='utf-8') as f:
+            raw_content = f.read()
+
+        if self.has_active_proof() and not self._last_step_is_terminator(self._proof()):
+            raw_content = self._with_admitted(raw_content)
+        # Clean ANSI codes from the content
+        clean_content = clean_ansi_codes(raw_content)
+
+        # Log successful content retrieval
+        content_lines = len(clean_content.split('\n'))
+        content_chars = len(clean_content)
+        self.logger.debug(f"Retrieved proof file content: {content_lines} lines, {content_chars} characters")
+
+        return clean_content
         
     @staticmethod
     def _collect_goals(goal_config) -> list:

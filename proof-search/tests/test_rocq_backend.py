@@ -59,7 +59,8 @@ def test_failed_native_undo_raises_instead_of_claiming_restoration(backend, monk
     assert backend.matches_checkpoint(initial)
 
 
-def test_replayed_commands_do_not_revive_abandoned_checkpoints(backend):
+@pytest.mark.parametrize("recover", [False, True])
+def test_replayed_commands_do_not_revive_abandoned_checkpoints(backend, recover):
     initial = backend.checkpoint()
     assert backend.apply_tactic("idtac.")
     abandoned = backend.checkpoint()
@@ -69,6 +70,9 @@ def test_replayed_commands_do_not_revive_abandoned_checkpoints(backend):
     assert backend.apply_tactic("pose proof I.")
     current = backend.checkpoint()
     before = backend.get_goals(), backend.get_proof_file_content(), backend.get_step_count()
+    if recover:
+        interface = backend._interface
+        interface._recover(interface.get_proof_file_content(), current)
     with pytest.raises(RocqSessionDesync, match="ancestor|abandoned"):
         backend.restore(abandoned)
     assert backend.matches_checkpoint(current)
@@ -100,6 +104,18 @@ def test_checkpoint_inspection_does_not_scan_native_commands(backend, monkeypatc
         assert backend.matches_checkpoint(current)
 
 
+def test_recovery_rejects_changed_command_history(backend):
+    interface = backend._interface
+    assert backend.apply_tactic("idtac.")
+    checkpoint = backend.checkpoint()
+    changed = interface.get_proof_file_content().replace("idtac.", "pose proof I.")
+    with pytest.raises(RocqSessionDesync, match="Cannot restore"):
+        interface._recover(changed, checkpoint)
+    assert backend.load(), backend.get_last_error()
+    with pytest.raises(RocqSessionDesync, match="abandoned"):
+        backend.restore(checkpoint)
+
+
 def test_relocated_interactor_and_cache_need_no_top_level_package(tmp_path, monkeypatch):
     import subprocess
     import sys
@@ -109,9 +125,6 @@ def test_relocated_interactor_and_cache_need_no_top_level_package(tmp_path, monk
     from prover_backends.rocq.coqpyt.coq.structs import Step, Term, TermType
 
     cache_path = tmp_path / _AuxFile.CACHE_NAME
-    legacy_path = tmp_path / 'coqpyt_cache'
-    legacy_path.mkdir()
-    (legacy_path / 'library').write_bytes(b'incompatible legacy pickle')
     monkeypatch.setattr(_AuxFile, 'get_coqpyt_disk_cache_loc', classmethod(lambda cls: str(cache_path)))
     assert _AuxFile.get_from_disk_cache('library') is None
     term = Term(Step('Lemma t : True.', 't', None), TermType.LEMMA, 'proof.v', [])
@@ -138,7 +151,70 @@ assert 'coqpyt' not in sys.modules
                             cwd=Path(__file__).resolve().parents[1],
                             text=True, capture_output=True, timeout=60)
     assert result.returncode == 0, result.stderr
-    assert (legacy_path / 'library').read_bytes() == b'incompatible legacy pickle'
+
+
+def test_failed_load_reports_the_rocq_error_behind_the_crash(tmp_path):
+    source = tmp_path / "broken_import.v"
+    source.write_text("Require Import NoSuchLibrary.\nTheorem t : True.\nProof.\nAdmitted.\n")
+    interface = create_coq_interface(source, load=False)
+    try:
+        assert not interface.load()
+        error = interface.get_last_error()
+        assert "line 1:" in error and "NoSuchLibrary" in error, error
+    finally:
+        interface.close()
+
+
+def test_named_goal_focus_is_a_complete_sentence(tmp_path):
+    source = tmp_path / "named_focus.v"
+    source.write_text("Theorem t : True /\\ True.\nProof.\nAdmitted.\n")
+    backend = RocqBackend(create_coq_interface(source))
+    try:
+        for tactic in ("refine (conj ?[left] ?[right]).", "[right]: {", "exact I.", "}", "exact I."):
+            assert backend.apply_tactic(backend.normalize_tactic(tactic)), (tactic, backend.get_last_error())
+        assert backend.get_goals() == []
+    finally:
+        backend.close()
+
+
+def test_locate_is_a_query_not_a_proof_step():
+    assert RocqBackend.classify_command("Locate le.") == "query"
+
+
+def test_a_tactic_that_never_finishes_times_out_and_the_proof_continues(tmp_path):
+    source = tmp_path / "loop.v"
+    source.write_text("Theorem t : True /\\ True.\nProof.\nAdmitted.\n")
+    backend = RocqBackend(create_coq_interface(source, timeout=5))
+    try:
+        assert backend.apply_tactic("split."), backend.get_last_error()
+        stuck = backend._interface.proof_file.coq_lsp_client.proc
+        assert not backend.apply_tactic("repeat assert True by exact I.")
+        assert "timed out" in backend.get_last_error()
+        assert stuck.returncode is not None, "the stuck coq-lsp was left running"
+        assert backend.get_step_count() == 1
+        # repeat (...) is an ordinary tactic, not something to refuse up front.
+        assert backend.apply_tactic("repeat (exact I)."), backend.get_last_error()
+        assert len(backend.get_goals()) == 1
+    finally:
+        backend.close()
+
+
+def test_an_unfinished_proof_is_exported_so_that_it_compiles(tmp_path):
+    import subprocess
+
+    source = tmp_path / "half.v"
+    source.write_text("Theorem t : True /\\ True.\nProof.\nAdmitted.\n\nLemma u : True.\nProof. exact I. Qed.\n")
+    backend = RocqBackend(create_coq_interface(source))
+    try:
+        assert backend.apply_tactic("split."), backend.get_last_error()
+        exported = tmp_path / "exported.v"
+        exported.write_text(backend.get_proof_file_content())
+        result = subprocess.run(["coqc", str(exported)], cwd=tmp_path,
+                                capture_output=True, text=True, timeout=60)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "split.\nAdmitted." in exported.read_text()
+    finally:
+        backend.close()
 
 
 def test_an_unreadable_goal_answer_raises_instead_of_looking_solved(backend, monkeypatch):
@@ -183,3 +259,24 @@ def test_a_rejected_tactic_does_not_refetch_unchanged_goals(backend, monkeypatch
     assert not backend.apply_tactic("exact missing_term.")
     assert backend.get_goals() == goals
     assert len(fetches) == fetched, "unchanged goals were requested from coq-lsp again"
+
+
+def test_a_finished_proof_is_not_followed_by_admitted_when_later_lemmas_are_open(tmp_path):
+    source = tmp_path / "two.v"
+    source.write_text("Lemma a : True.\nProof.\nAdmitted.\n\nLemma b : True.\nProof.\nAdmitted.\n")
+    interface = create_coq_interface(source)
+    try:
+        backend = RocqBackend(interface)
+        assert backend.apply_tactic("exact I.")
+        assert backend.finalize(), backend.get_last_error()
+        content = backend.get_proof_file_content()
+        assert "Qed.\nAdmitted." not in content
+        assert content.count("Admitted.") == 1
+    finally:
+        interface.close()
+
+
+def test_an_unreadable_proof_file_raises_instead_of_returning_error_text(backend, monkeypatch):
+    monkeypatch.setattr(backend._interface, "file_path", "/nonexistent/proof.v")
+    with pytest.raises(FileNotFoundError):
+        backend.get_proof_file_content()

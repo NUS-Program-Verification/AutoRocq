@@ -34,6 +34,7 @@ def create_case(directory, scenario):
         change_hypotheses="pose proof hp as extra.", focus_second="Focus 2.",
         solve_one="assumption.", solve_second="2: assumption.",
         solve_all="all: assumption.",
+        name_goals="refine (conj ?[left] ?[right]).", solve_named="[right]: assumption.",
         rejected={
             "unknown": "exact missing_contract_term.",
             "partial_failure": "pose proof hp as extra; fail 1.",

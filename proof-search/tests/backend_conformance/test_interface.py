@@ -91,8 +91,10 @@ def test_finalization_checks_obligations_without_backend_policy(case):
     execute(interface, case.branch)
     execute(interface, case.solve_all)
     assert interface.completion_status() == CompletionStatus(True, False)
+    steps = interface.get_step_count()
     assert interface.finalize()
     assert interface.completion_status().finalized
+    assert interface.get_step_count() == steps
     assert interface.get_goal_state() == GoalState([], [], [])
     case.verify_export(interface.get_proof_file_content())
 

@@ -5,10 +5,13 @@ from collections import deque
 from enum import Enum
 from pathlib import Path
 
+# A goal selector: "2:" by position or "[name]:" by goal name.
+GOAL_SELECTOR = r"(?:\d+|\[[^\]\s]+\])\s*:"
+
 
 def end_sentence(command: str) -> str:
-    """Add the period a Rocq sentence needs; focus braces, bullets and `N: {` are complete already."""
-    structural = command in ('{', '}', '-', '+', '*') or re.fullmatch(r'\d+\s*:\s*\{', command)
+    """Add the period a Rocq sentence needs; focus braces, bullets and `N: {` or `[x]: {` are complete already."""
+    structural = command in ('{', '}', '-', '+', '*') or re.fullmatch(GOAL_SELECTOR + r'\s*\{', command)
     if command and not command.endswith('.') and not structural:
         command += '.'
     return command

@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from main import setup_output_directory
 from prover_backends.rocq.scratch import ScratchProof
 
@@ -51,6 +49,18 @@ def test_default_output_directory_uses_parsed_proof_path(tmp_path):
     assert output.is_dir()
 
 
+def test_rollback_summary_totals_every_proof_with_rollbacks(tmp_path):
+    from utils.recorder import ProofRecorder
+
+    records = [{"proof_file": name, "success": True, "rollback_count": 1, "successful_tactics": 2,
+                "failed_tactics": 1, "total_steps": 3, "steps_to_completion": 3,
+                "proving_time_seconds": 1.0} for name in ("a.v", "b.v")]
+    summary = ProofRecorder(str(tmp_path), auto_save=False)._generate_rollback_analysis(records)[-1]
+    assert summary["success"] == "2/2 rollback proofs succeeded"
+    assert (summary["successful_tactics"], summary["failed_tactics"], summary["total_steps"]) == (4, 2, 6)
+    assert summary["proving_time_seconds"] == 2.0
+
+
 def test_harvest_keeps_the_agents_progress_after_the_session_dies(tmp_path):
     import logging
     from main import _harvest_proof
@@ -70,3 +80,17 @@ def test_harvest_keeps_the_agents_progress_after_the_session_dies(tmp_path):
     finally:
         interface.proof_file = session
         interface.close()
+
+
+def test_harvest_numbers_repeated_results_instead_of_overwriting(tmp_path):
+    import logging
+    from types import SimpleNamespace
+    from main import _harvest_proof
+
+    out = tmp_path / "out"
+    out.mkdir()
+    for text in ("first", "second", "third"):
+        interface = SimpleNamespace(source_path=str(tmp_path / "a.v"), is_loaded=lambda: True,
+                                    get_proof_file_content=lambda text=text: text)
+        _harvest_proof({"interface": interface}, out, logging.getLogger("harvest"))
+    assert [(out / name).read_text() for name in ("a.v", "a.1.v", "a.2.v")] == ["first", "second", "third"]

@@ -8,101 +8,77 @@ from prover_backends.rocq.interface import RocqInterface
 
 
 def create_backend(args, config, logger):
-    """Return the loaded RocqInterface and its RocqBackend for args.proof_file."""
+    """Return the loaded RocqInterface and its RocqBackend for args.proof_file.
+
+    The interface is closed, removing its working copy, if setup fails.
+    """
     # Process library paths from command line
-    library_paths = getattr(config.coq, 'library_paths', [])
+    library_paths = config.coq.library_paths
     if args.library_path:
         for path, name in args.library_path:
             library_paths.append({"path": path, "name": name})
             logger.info(f"   Added library path from CLI: {path} -> {name}")
-    
+
     # Process extra CoqProject options from command line
-    coqproject_extra_options = getattr(config.coq, 'coqproject_extra_options', [])
+    coqproject_extra_options = config.coq.coqproject_extra_options
     if args.coqproject_option:
         coqproject_extra_options.extend(args.coqproject_option)
         logger.info(f"   Added CoqProject options from CLI: {args.coqproject_option}")
-    
+
     # Set workspace - use file directory if not specified
-    workspace = args.workspace or getattr(config.coq, 'workspace', None)
+    workspace = args.workspace or config.coq.workspace
     if not workspace:
         workspace = str(Path(args.proof_file).parent)
         logger.info(f"   Using file directory as workspace: {workspace}")
-    
-    # Initialize Coq interface with library support
+
     if len(library_paths) > 0:
         logger.info(f"📚 Configuring libraries:")
         for lib in library_paths:
             logger.info(f"   - {lib['name']}: {lib['path']}")
-        logger.info(f"🔧 Auto setup CoqProject: {getattr(config.coq, 'auto_setup_coqproject', True)}")
-    
-    coq_interface = RocqInterface(
+        logger.info(f"🔧 Auto setup CoqProject: {config.coq.auto_setup_coqproject}")
+
+    interface = RocqInterface(
         file_path=args.proof_file,
         workspace=workspace,
         library_paths=library_paths,
-        auto_setup_coqproject=getattr(config.coq, 'auto_setup_coqproject', True),
+        auto_setup_coqproject=config.coq.auto_setup_coqproject,
         coqproject_extra_options=coqproject_extra_options,
-        timeout=getattr(config.coq, 'timeout', 60)
+        timeout=config.coq.timeout
     )
-    
-    # In-file edits should live in the scratch copy.
-    scratch_file = coq_interface.file_path
 
-    if config.enable_hammer:
-        logger.info("🔧 Hammer enabled. Importing hammer library...")
-        with open(scratch_file, 'r', encoding='utf-8') as f:
-            content = f.read()
-        if "From Hammer Require Import Hammer." not in content:
-            with open(scratch_file, 'w', encoding='utf-8') as f:
-                f.write("From Hammer Require Import Hammer.\nFrom Hammer Require Import Tactics.\n\n" + content)
-        else:
-            logger.debug("🔧 Hammer already imported - skipping")
+    try:
+        # In-file edits should live in the scratch copy.
+        scratch_file = interface.file_path
 
-    # Clean proof by removing existing tactics. Skip in interactive mode
-    if config.interactive.enabled:
-        logger.debug("🤝 Interactive mode enabled - preserving existing proof tactics")
-        clean_success = ensure_proof_admitted(scratch_file, logger)
-    else:
-        logger.debug("🧹 Pre-cleaning proof file to ensure unproven state...")
-        clean_success = clean_proof_file(scratch_file, logger)
-        if not clean_success:
-            logger.warning("⚠️ Could not clean proof file - will try RocqInterface methods later")
-
-    # Load the file using proper method
-    success = coq_interface.load()
-    if not success:
-        error_msg = coq_interface.get_last_error()
-        logger.error(f"❌ {error_msg}")
-        raise Exception(f"Failed to load Coq file")
-    
-    logger.info("✅ File loaded successfully")
-    
-    # Get proof status to verify loading
-    status = coq_interface.get_proof_status()
-    logger.info(f"📊 Proof status: loaded={status.get('has_proof')}, steps={status.get('proof_steps')}")
-    
-    if not status.get("has_proof", False):
-        logger.warning("⚠️ No proof found in file - this may be expected for some files")
-    else:
-        logger.info(f"✅ Found proof with {status['proof_steps']} initial steps")
-
-    if not clean_success and not config.interactive.enabled:
-        logger.info("🧹 Attempting RocqInterface-based clearing as backup...")
-        try:
-            proof_status = coq_interface.get_proof_completion_status()
-            if proof_status.get('is_complete', False):
-                success = coq_interface.clear_proof_tactics()
-                if success:
-                    logger.info("✅ RocqInterface clearing successful")
-                else:
-                    logger.warning("⚠️ RocqInterface clearing failed")
+        if config.enable_hammer:
+            logger.info("🔧 Hammer enabled. Importing hammer library...")
+            with open(scratch_file, 'r', encoding='utf-8') as f:
+                content = f.read()
+            if "From Hammer Require Import Hammer." not in content:
+                with open(scratch_file, 'w', encoding='utf-8') as f:
+                    f.write("From Hammer Require Import Hammer.\nFrom Hammer Require Import Tactics.\n\n" + content)
             else:
-                success = coq_interface.clear_unproven_proof_steps()
-                if success:
-                    logger.info("✅ Cleared unproven steps")
-        except Exception as backup_error:
-            logger.warning(f"⚠️ Backup clearing failed: {backup_error}")
+                logger.debug("🔧 Hammer already imported - skipping")
 
-    return coq_interface, RocqBackend(coq_interface)
+        # Clean proof by removing existing tactics. Skip in interactive mode
+        if config.interactive.enabled:
+            logger.debug("🤝 Interactive mode enabled - preserving existing proof tactics")
+            clean_success = ensure_proof_admitted(scratch_file, logger)
+        else:
+            logger.debug("🧹 Pre-cleaning proof file to ensure unproven state...")
+            clean_success = clean_proof_file(scratch_file, logger)
+            if not clean_success:
+                logger.warning("⚠️ Could not clean proof file - will try RocqInterface methods later")
+
+        backend = RocqBackend(interface)
+        if not backend.load():
+            raise RuntimeError(f"Failed to load Rocq file: {backend.get_last_error()}")
+        if not clean_success and not config.interactive.enabled:
+            clear_existing_proof(interface, logger)
+    except BaseException:
+        interface.close()
+        raise
+    return interface, backend
 
 
 def ensure_proof_admitted(file_path: str, logger) -> bool:
@@ -233,3 +209,18 @@ def clean_proof_file(file_path: str, logger) -> bool:
         import traceback
         traceback.print_exc()
         return False
+
+
+def clear_existing_proof(interface, logger) -> bool:
+    """Backup for a failed file-level clean; also handles existing tactics that already finish the proof."""
+    logger.info("🧹 Attempting RocqInterface-based clearing as backup...")
+    try:
+        cleared = interface.clear_unproven_proof_steps()
+    except Exception as error:
+        logger.warning(f"⚠️ Backup clearing failed: {error}")
+        return False
+    if cleared:
+        logger.info("✅ Cleared existing proof steps")
+    else:
+        logger.warning(f"⚠️ Backup clearing failed: {interface.get_last_error()}")
+    return cleared

@@ -288,10 +288,11 @@ class CoqLspClient(LspClient):
         """
         self.file_progress: Dict[str, List[CoqFileProgressParams]] = {}
 
+        # exec makes the shell's pid coq-lsp's, so self.proc can stop a stuck server.
         if sys.platform.startswith("linux"):
-            command = f"ulimit -v {memory_limit}; {coq_lsp}"
+            command = f"ulimit -v {memory_limit}; exec {coq_lsp}"
         else:
-            command = f"{coq_lsp}"
+            command = f"exec {coq_lsp}"
 
         if coq_lsp_options is None:
             command += " -D 0"
@@ -311,6 +312,7 @@ class CoqLspClient(LspClient):
             stdin=subprocess.PIPE,
             shell=True,
         )
+        self.proc = proc
         json_rpc_endpoint = JsonRpcEndpoint(proc.stdin, proc.stdout)
         lsp_endpoint = LspEndpoint(json_rpc_endpoint, timeout=timeout)
         lsp_endpoint.notify_callbacks = {

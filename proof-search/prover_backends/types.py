@@ -4,10 +4,19 @@ from typing import Any, Dict, Literal, Hashable
 
 @dataclass(frozen=True)
 class Goal:
-    """A proof goal whose ID is unique and stays the same while it remains open."""
+    """A proof goal whose ID is unique and stays the same while it remains open.
+
+    name is the user-facing goal name that tactics can select, if the prover has one.
+    """
     goal_id: Hashable
     conclusion: str
     hypotheses: str = ""
+    name: str | None = None
+
+
+def goal_index(goals: list[Goal], name: str) -> int:
+    """Return the position of the goal called name, or 0 if none matches."""
+    return next((i for i, goal in enumerate(goals) if goal.name == name), 0)
 
 
 @dataclass

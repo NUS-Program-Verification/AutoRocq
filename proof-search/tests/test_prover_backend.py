@@ -274,6 +274,55 @@ def test_history_feedback_uses_backend_filtering(tmp_path):
     assert "advance" in feedback
 
 
+@pytest.mark.parametrize("feedback", [True, False])
+def test_error_feedback_switch_controls_what_the_model_sees(tmp_path, feedback):
+    controller, backend = controller_for(tmp_path)
+    controller.enable_error_feedback = feedback
+    actions = iter([{"type": "tactic", "content": "invalid"},
+                    {"type": "tactic", "content": "advance"},
+                    {"type": "tactic", "content": "finish"}])
+    prompts = []
+
+    def get_action(prompt, **kwargs):
+        prompts.append(prompt)
+        return next(actions), "call"
+
+    controller.context_manager.get_action = get_action
+    list(controller.step_generator())
+    after_failure = prompts[1]
+    assert "Tactic application failed" in after_failure
+    assert ("unknown toy command" in after_failure) is feedback
+    assert ("Try advance." in after_failure) is feedback
+
+
+def test_finished_proof_history_keeps_who_applied_each_tactic(tmp_path):
+    controller, backend = controller_for(tmp_path)
+    sources = []
+    controller.context_manager.tactic_history.add_successful_tactic = (
+        lambda **entry: sources.append(entry["source"]))
+    step = {"tactic": "advance", "goals_before": "initial", "goals_after": "advanced",
+            "hypotheses_before": "", "hypotheses_after": "", "step_number": 1}
+    controller._record_successful_proof([{**step, "source": "user"}, step])
+    assert sources == ["user", "agent"]
+
+
+def test_llm_call_uses_the_configured_timeout(tmp_path, monkeypatch):
+    import litellm
+
+    controller, backend = controller_for(tmp_path)
+    session = controller.context_manager.chat_session
+    session.timeout = 123
+    calls = []
+
+    def completion(**kwargs):
+        calls.append(kwargs)
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(litellm, "completion", completion)
+    assert session.send_message("hello")["error"] == "offline"
+    assert calls[0]["timeout"] == 123
+
+
 def test_agent_rollback_keeps_user_steps_made_before_its_steps(tmp_path, monkeypatch):
     controller, backend = controller_for(tmp_path)
     monkeypatch.setattr(InteractiveSessionManager, '_setup_readline', lambda self: None)
@@ -335,3 +384,10 @@ def test_agent_rollback_rejects_malformed_steps_without_ending_the_run(tmp_path,
     assert next(events) == {'type': 'rollback', 'success': False, 'distance': 0}
     assert backend.restored == []
     assert len(controller._tactics_with_states) == backend.get_step_count() == 1
+
+
+@pytest.mark.parametrize("tag, index", [("left", 0), ("right", 1), ("missing", 0)])
+def test_goal_index_finds_the_goal_by_name(tag, index):
+    from prover_backends.types import Goal, goal_index
+    goals = [Goal(1, "True", name="left"), Goal(2, "True", name="right")]
+    assert goal_index(goals, tag) == index

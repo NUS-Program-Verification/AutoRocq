@@ -1,7 +1,7 @@
 """Run Rocq query commands for the agent and reduce their results."""
 
 import re
-from typing import List, Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 from utils.logger import setup_logger
 
 
@@ -10,47 +10,25 @@ from prover_backends.interface import ProverInterface
 
 
 class ResultReducer:
-    """Handles adaptive reduction of large search results."""
-    
+    """Shortens query results longer than max_result characters before they reach the model."""
+
     def __init__(self):
-        self.max_small_result = 500       # Keep full results under 500 chars
-        self.max_medium_result = 1000     # Boundary-aware truncation for 500-1K
-        self.max_large_result = 1000      # Heavy reduction for >1K
+        self.max_result = 1000            # Longer results are summarized or truncated
         self.max_entries = 10             # Max entries in summaries
         self.result_hit_count = {}        # Retrieval counts by qualified identifier
 
-        # Setup logger
-        self.logger = setup_logger("ResultReducer")
-        
     def reduce_result(self, content: str, query_type: str, goal_context: str = "") -> Tuple[str, str]:
+        """Return (content, reduction_method).
+
+        Results up to max_result characters are kept ("none"). Longer search
+        results (query_type "search") become a ranked "summary"; anything else
+        is "truncated" at a line boundary.
         """
-        Apply contextual reduction strategy based on content size and type.
-        
-        Returns:
-            Tuple of (reduced_content, reduction_method_used)
-        """
-        if not content:
+        if not content or len(content) <= self.max_result:
             return content, "none"
-        
-        original_size = len(content)
-        
-        # Strategy 1: Small results - keep as-is
-        if original_size <= self.max_small_result:
-            return content, "none"
-        
-        # Strategy 2: Medium results - boundary-aware truncation
-        elif original_size <= self.max_medium_result:
-            if query_type == 'search':
-                return self._boundary_aware_truncation(content, self.max_medium_result), "boundary_aware_truncation"
-            else:
-                return content[:self.max_medium_result] + "\n... (truncated)", "simple_truncation"
-        
-        # Strategy 3: Large results - aggressive reduction
-        else:
-            if query_type == 'search':
-                return self._structured_summarization(content, goal_context), "structured_summary"
-            else:
-                return self._boundary_aware_truncation(content, self.max_large_result), "boundary_aware_truncation"
+        if query_type == "search":
+            return self._structured_summarization(content, goal_context), "summary"
+        return self._boundary_aware_truncation(content, self.max_result), "truncated"
     
     def _boundary_aware_truncation(self, content: str, max_size: int) -> str:
         """Truncate at theorem boundaries to keep complete entries."""
@@ -92,7 +70,7 @@ class ResultReducer:
         
         if not entries:
             # Fallback to boundary-aware truncation if parsing fails
-            return self._boundary_aware_truncation(content, self.max_large_result)
+            return self._boundary_aware_truncation(content, self.max_result)
         
         # Filter and rank entries based on relevance
         ranked_entries = self._rank_entries(entries, goal_context)
@@ -105,7 +83,7 @@ class ResultReducer:
         # Show top entries with their signatures
         for i, entry in enumerate(ranked_entries[:self.max_entries]):
             
-            # Rocq identifiers are case-sensitive and include their module.
+            # Identifiers are case-sensitive and qualified by their module.
             seen = entry.get('full_name', entry.get('name', ''))
             self.result_hit_count[seen] = self.result_hit_count.get(seen, 0) + 1
             
@@ -160,28 +138,14 @@ class ResultReducer:
                 if current_entry:
                     entries.append(current_entry)
                 
-                parts = line_stripped.split(':', 1)
-                name_part = parts[0].strip()
-                signature_part = parts[1].strip() if len(parts) > 1 else ""
-                
-                # Extract module if present
-                module = ""
-                if '.' in name_part:
-                    name_parts = name_part.split('.')
-                    if len(name_parts) > 1:
-                        module = '.'.join(name_parts[:-1])
-                        name = name_parts[-1]
-                    else:
-                        name = name_part
-                else:
-                    name = name_part
-                
+                name_part, _, signature_part = line_stripped.partition(':')
+                name_part = name_part.strip()
+                module, _, name = name_part.rpartition('.')
                 current_entry = {
                     'name': name,
                     'full_name': name_part,
-                    'signature': signature_part,
+                    'signature': signature_part.strip(),
                     'module': module,
-                    'raw_line': line_stripped
                 }
             else:
                 # Continuation of current entry (indented lines or lines without ':')
@@ -241,7 +205,7 @@ class ResultReducer:
     
     def _extract_keywords(self, text: str) -> List[str]:
         """Extract relevant keywords from goal context."""
-        # Remove common Coq syntax
+        # Brackets and separators split words.
         text = re.sub(r'[(){}[\],.]', ' ', text)
         
         # Split into words and filter
@@ -249,7 +213,7 @@ class ResultReducer:
         keywords = []
         
         for word in words:
-            # Skip very short words and common Coq keywords
+            # Skip very short words and common prover keywords
             if len(word) < 3:
                 continue
             if word in ['forall', 'exists', 'fun', 'let', 'match', 'with', 'end', 'then', 'else']:
@@ -265,8 +229,7 @@ class ResultReducer:
         
         for entry in entries:
             name = entry.get('name', '').lower()
-            signature = entry.get('signature', '').lower()
-            
+
             # Determine category based on name patterns
             if any(suffix in name for suffix in ['_eq', '_refl', '_sym', '_trans']):
                 category = 'Equality'

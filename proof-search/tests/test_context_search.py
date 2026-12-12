@@ -5,7 +5,6 @@ from unittest.mock import Mock
 
 import pytest
 
-# Add the parent directory to the path so we can import from agent
 PROJECT_ROOT = Path(__file__).parent.parent
 
 from prover_backends.rocq.backend import RocqBackend
@@ -60,22 +59,17 @@ RANK_ENTRIES = [
 ]
 
 # len(content), query_type -> the band ResultReducer must pick.
-# Boundaries matter: max_small_result is inclusive, so 500 is still "none" and
-# 501 is the first medium result.
+# Boundaries matter: max_result is inclusive, so 1000 is still "none" and
+# 1001 is the first reduced result.
 REDUCTION_BANDS = [
     (100, "search", "none"),
     (100, "print", "none"),
-    (500, "search", "none"),
-    (500, "print", "none"),
-    (501, "search", "boundary_aware_truncation"),
-    (501, "print", "simple_truncation"),
-    (750, "search", "boundary_aware_truncation"),
-    (1000, "search", "boundary_aware_truncation"),
-    (1000, "print", "simple_truncation"),
-    (1001, "search", "structured_summary"),
-    (1001, "print", "boundary_aware_truncation"),
-    (5000, "search", "structured_summary"),
-    (5000, "print", "boundary_aware_truncation"),
+    (1000, "search", "none"),
+    (1000, "print", "none"),
+    (1001, "search", "summary"),
+    (1001, "print", "truncated"),
+    (5000, "search", "summary"),
+    (5000, "print", "truncated"),
 ]
 
 
@@ -279,7 +273,7 @@ def test_command_search_returns_real_content():
     print("\n🔬 Testing RocqBackend.search:")
 
     backend = RocqBackend(get_interface())
-    small_result_limit = ResultReducer().max_small_result
+    result_limit = ResultReducer().max_result
 
     for label, goal_context, expected in SEARCH_EXPECTATIONS:
         result = backend.search(label, goal_context)
@@ -295,9 +289,9 @@ def test_command_search_returns_real_content():
             f"{label}: reduction grew the result, "
             f"{result.original_size} -> {result.result_size}"
         )
-        # Small results are the one band a live query can pin down safely:
-        # under the threshold nothing may be touched at all.
-        if result.original_size <= small_result_limit:
+        # Live result sizes vary, so only the unreduced case can be pinned:
+        # under the limit nothing may be touched at all.
+        if result.original_size <= result_limit:
             assert result.reduction_applied in (None, "none"), (
                 f"{label}: {result.original_size} chars should not be reduced, "
                 f"got {result.reduction_applied}"
@@ -318,7 +312,7 @@ def test_large_results_are_summarized():
     assert result.original_size > 1000, (
         f"expected a large result to summarize, got {result.original_size} chars"
     )
-    assert result.reduction_applied == "structured_summary"
+    assert result.reduction_applied == "summary"
     assert result.result_size < result.original_size
     print(
         f"\n💾 Search (_ <= _).: {result.original_size} -> "
@@ -395,16 +389,10 @@ def test_goal_context_reranks_entries():
 
 
 def test_reduction_bands():
-    """ResultReducer picks its strategy from len(content) alone -- pin every band.
+    """ResultReducer picks its strategy from len(content) and query type alone.
 
-    Three known oddities are recorded by these expectations rather than fixed
-    here, since fixing them changes agent behaviour:
-      * boundary_aware_truncation appends its trailing marker without budgeting
-        for it, so it can return more than max_size (1001 -> 1036 at cap 1000);
-      * simple_truncation on 501-1000 chars appends "... (truncated)" without
-        truncating anything, growing the string;
-      * a 501-1000 char search result is labelled boundary_aware_truncation
-        even though _boundary_aware_truncation returns it untouched.
+    Known oddity: truncation appends its trailing marker without budgeting for
+    it, so it can return more than max_result (1001 -> 1036 at cap 1000).
     """
     print("\n📏 Testing reduction band selection:")
     reducer = ResultReducer()

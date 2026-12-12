@@ -460,10 +460,10 @@ class ProofRecorder:
             total_rollbacks = sum(r['rollback_count'] for r in analysis)
             rollback_proofs = len(analysis)
             total_proofs = len(records)
-            successful_with_rollbacks = len([r for r in analysis[:-1] if r['success'] == 1])
+            successful_with_rollbacks = len([r for r in analysis if r['success'] == 1])
             
             # Calculate average steps to completion for successful proofs with rollbacks
-            successful_steps = [r['steps_to_completion'] for r in analysis[:-1] 
+            successful_steps = [r['steps_to_completion'] for r in analysis 
                               if r['success'] == 1 and r['steps_to_completion'] != 'N/A' and r['steps_to_completion'] != '']
             avg_completion_steps = round(sum(successful_steps) / len(successful_steps), 1) if successful_steps else 'N/A'
             
@@ -473,11 +473,11 @@ class ProofRecorder:
                 'theorem_name': f'{rollback_proofs}/{total_proofs} proofs used rollback',
                 'success': f'{successful_with_rollbacks}/{rollback_proofs} rollback proofs succeeded',
                 'rollback_count': total_rollbacks,
-                'successful_tactics': sum(r['successful_tactics'] for r in analysis[:-1]),
-                'failed_tactics': sum(r['failed_tactics'] for r in analysis[:-1]),
-                'total_steps': sum(r['total_steps'] for r in analysis[:-1]),
+                'successful_tactics': sum(r['successful_tactics'] for r in analysis),
+                'failed_tactics': sum(r['failed_tactics'] for r in analysis),
+                'total_steps': sum(r['total_steps'] for r in analysis),
                 'steps_to_completion': avg_completion_steps,
-                'proving_time_seconds': sum(r['proving_time_seconds'] for r in analysis[:-1]),
+                'proving_time_seconds': sum(r['proving_time_seconds'] for r in analysis),
                 'session_id': 'SUMMARY',
             })
         
