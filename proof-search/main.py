@@ -16,7 +16,8 @@ from contextlib import contextmanager
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent))
 
-from prover_backends.rocq.setup import create_backend
+from prover_backends.lean.setup import create_backend as create_lean_backend
+from prover_backends.rocq.setup import create_backend as create_rocq_backend
 from agent.context_manager import ContextManager
 from agent.proof_controller import ProofController
 from agent.interactive_session import InteractiveSessionManager
@@ -28,7 +29,7 @@ from utils.logger import setup_logger, global_logger
 def parse_arguments():
     """Parse command line arguments."""
     parser = argparse.ArgumentParser(
-        description="Automated Coq proof agent using LLM-generated tactics",
+        description="Automated Rocq and Lean proof agent using LLM-generated tactics",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -42,16 +43,25 @@ Examples:
     parser.add_argument(
         "proof_file",
         nargs='?',
-        help="Path to the Coq proof file (.v). If not specified, uses proof_file_path from config."
+        help="Path to the proof file (.v or .lean). If not specified, uses proof_file_path from config."
     )
     
+    parser.add_argument(
+        "--backend", choices=["rocq", "lean"],
+        help="Prover backend (default: lean for .lean files, rocq otherwise)"
+    )
+    parser.add_argument(
+        "--lean-project",
+        help="Lake project containing the Lean dependencies (default: nearest project)"
+    )
     parser.add_argument("--model", help="LLM model, overriding the configuration")
     parser.add_argument("--max-tokens", type=int,
                         help="Maximum generated tokens per model call, including reasoning tokens")
 
     parser.add_argument(
         "--theorem", "-t",
-        help="Specific theorem name to prove (if not specified, proves current theorem in file)"
+        help="Theorem name recorded in logs and history; the proof attempted is the file's "
+             "admitted proof (Rocq) or its sorry (Lean)"
     )
     
     parser.add_argument(
@@ -124,8 +134,8 @@ def validate_arguments(args, config: ProofAgentConfig) -> bool:
     proof_file = args.proof_file
     if not proof_file:
         # Use proof file from config
-        if hasattr(config.coq, 'proof_file_path') and config.coq.proof_file_path:
-            proof_file = config.coq.proof_file_path
+        if config.prover.proof_file_path:
+            proof_file = config.prover.proof_file_path
             print(f"Using proof file from config: {proof_file}")
         else:
             print("Error: No proof file specified and none found in config")
@@ -139,10 +149,21 @@ def validate_arguments(args, config: ProofAgentConfig) -> bool:
         print(f"Error: Proof file '{proof_file}' not found")
         return False
     
-    # Check if proof file has .v extension
-    if not proof_file.endswith('.v'):
-        print(f"Warning: Proof file '{proof_file}' does not have .v extension")
-    
+    args.backend = args.backend or ("lean" if Path(proof_file).suffix == ".lean" else "rocq")
+    extension = ".lean" if args.backend == "lean" else ".v"
+    if Path(proof_file).suffix != extension:
+        print(f"Error: {args.backend} requires a {extension} proof file")
+        return False
+    if args.backend == "lean" and (args.library_path or args.coqproject_option or args.workspace):
+        print("Error: --library-path, --coqproject-option and --workspace are Rocq options; use --lean-project")
+        return False
+    if args.lean_project:
+        project = Path(args.lean_project)
+        if args.backend != "lean" or not any((project / name).is_file()
+                                            for name in ("lakefile.lean", "lakefile.toml")):
+            print("Error: --lean-project requires the Lean backend and a Lake project directory")
+            return False
+
     # Check if config file exists (if specified)
     if args.config and not Path(args.config).exists():
         print(f"Error: Config file '{args.config}' not found")
@@ -183,10 +204,12 @@ def initialize_components(args, config: ProofAgentConfig, logger) -> Dict[str, A
     
     interface = None
     try:
+        create_backend = create_lean_backend if args.backend == "lean" else create_rocq_backend
         interface, backend = create_backend(args, config, logger)
+        logger.info("File loaded successfully")
 
-        # Setup history file path
-        history_file = Path("data") / "tactic_history.json"
+        # Setup history file path; each prover keeps its own history
+        history_file = Path("data") / ("lean_tactic_history.json" if args.backend == "lean" else "tactic_history.json")
         history_file.parent.mkdir(exist_ok=True)
         
         # Setup plan file path
@@ -221,7 +244,7 @@ def initialize_components(args, config: ProofAgentConfig, logger) -> Dict[str, A
         controller = ProofController(
             backend=backend,
             context_manager=context_manager,
-            max_steps=config.coq.max_steps,
+            max_steps=config.prover.max_steps,
             max_errors=config.max_errors,
             enable_recording=config.enable_recording,
             enable_error_feedback=config.enable_error_feedback,
@@ -381,12 +404,12 @@ def main():
     args.proof_file = str(Path(args.proof_file).resolve())
     
     # Update proof file path in config for logging/tracking
-    config.coq.proof_file_path = args.proof_file
+    config.prover.proof_file_path = args.proof_file
     
     # Override config with command line arguments ONLY if they were explicitly provided
     config.llm.model = args.model or config.llm.model
     config.llm.max_tokens = args.max_tokens or config.llm.max_tokens
-    config.coq.max_steps = args.max_steps or config.coq.max_steps
+    config.prover.max_steps = args.max_steps or config.prover.max_steps
     config.log_level = args.log_level or config.log_level
     if not config.log_file:
         config.log_file = str(Path(config.output_dir) / "autorocq.log")
@@ -415,27 +438,26 @@ def main():
     logger.info(f"   Caching: {config.llm.enable_caching}")
     
     # Enhanced proof file logging with full path info
-    proof_file_path = Path(config.coq.proof_file_path)
+    proof_file_path = Path(config.prover.proof_file_path)
     logger.info(f"📄 Proof File Information:")
     logger.info(f"   File: {proof_file_path.name}")
-    logger.info(f"   Full Path: {config.coq.proof_file_path}")
+    logger.info(f"   Full Path: {config.prover.proof_file_path}")
     logger.info(f"   Directory: {proof_file_path.parent}")
     
     logger.info(f"🎯 Target Theorem: {args.theorem or 'auto-detect'}")
     logger.info(f"🔧 Configuration:")
-    logger.info(f"   Max steps: {config.coq.max_steps}")
+    logger.info(f"   Max steps: {config.prover.max_steps}")
     logger.info(f"   Context search: {config.enable_context_search}")
     logger.info(f"   Output directory: {config.output_dir}")
 
-    # Log library configuration if present
-    if hasattr(config.coq, 'library_paths') and config.coq.library_paths:
+    if args.backend == "rocq" and config.rocq.library_paths:
         logger.info("📚 Custom libraries configured:")
-        for lib_config in config.coq.library_paths:
+        for lib_config in config.rocq.library_paths:
             logger.info(f"   - {lib_config['name']}: {lib_config['path']}")
-    
-    if hasattr(config.coq, 'coqproject_extra_options') and config.coq.coqproject_extra_options:
+
+    if args.backend == "rocq" and config.rocq.coqproject_extra_options:
         logger.info("⚙️ Extra CoqProject options:")
-        for option in config.coq.coqproject_extra_options:
+        for option in config.rocq.coqproject_extra_options:
             logger.info(f"   - {option}")
 
     # --interactive flag overrides config
@@ -464,7 +486,7 @@ def main():
         # Run proof attempt
         logger.info("Starting proof attempt...")
         logger.info("=== Starting Proof Attempt ===")
-        logger.info(f"Maximum steps allowed: {config.coq.max_steps}")
+        logger.info(f"Maximum steps allowed: {config.prover.max_steps}")
 
         if config.interactive.enabled:
             logger.info("🤝 Interactive mode enabled — entering REPL")
@@ -489,7 +511,7 @@ def main():
     
     finally:
         logger.info("=== Proof Agent Finished ===")
-        logger.info(f"📄 Proof file processed: {config.coq.proof_file_path}")
+        logger.info(f"📄 Proof file processed: {config.prover.proof_file_path}")
         logger.info(f"🏁 Exit code: {exit_code}")
         
         # Print token statistics

@@ -1,5 +1,6 @@
 import json
 import logging
+from pathlib import Path
 import signal
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import pytest
 import main as cli
 from prover_backends.rocq.setup import clear_existing_proof
 from agent import history_recorder
+from prover_backends.lean.pantograph.utils import _get_proc_cwd
 from utils import logger as logger_module
 
 
@@ -23,7 +25,7 @@ def cli_environment(tmp_path, monkeypatch):
     config = tmp_path / "config.json"
     config.write_text(json.dumps({
         "llm": {"model": "openai/configured-model"},
-        "coq": {"timeout": 60, "max_steps": 2},
+        "prover": {"timeout": 60, "max_steps": 2},
         "ablation": {"enable_recording": False},
     }))
     yield config
@@ -31,9 +33,15 @@ def cli_environment(tmp_path, monkeypatch):
         signal.signal(sig, handler)
 
 
-def test_cli_proves_exports_and_preserves_source(cli_environment, tmp_path, monkeypatch):
-    source = tmp_path / "proof.v"
-    original = "Lemma target : True.\nProof. exact I. Qed.\n"
+@pytest.mark.parametrize("backend", ["rocq", pytest.param("lean", marks=pytest.mark.lean)])
+def test_cli_proves_exports_and_preserves_source(backend, cli_environment, tmp_path,
+                                                monkeypatch, request):
+    if backend == "lean" and not request.config.getoption("--runlean"):
+        pytest.skip("need --runlean and a built Pantograph REPL")
+    suffix = ".lean" if backend == "lean" else ".v"
+    source = tmp_path / ("proof" + suffix)
+    original = ("import Lean\ntheorem target : True := by sorry\n" if backend == "lean"
+                else "Lemma target : True.\nProof. exact I. Qed.\n")
     source.write_text(original)
     output = tmp_path / "result"
     calls = []
@@ -42,21 +50,27 @@ def test_cli_proves_exports_and_preserves_source(cli_environment, tmp_path, monk
         calls.append(kwargs)
         assert kwargs["model"] == "openai/gpt-6-luna"
         assert kwargs["max_tokens"] == 8192
-        assert "Rocq" in kwargs["messages"][0]["content"]
+        assert ("Lean" if backend == "lean" else "Rocq") in kwargs["messages"][0]["content"]
         return litellm.ModelResponse(
             model=kwargs["model"],
             choices=[{"message": {"role": "assistant", "tool_calls": [{
                 "id": "call_cli", "type": "function", "function": {
-                    "name": "tactic", "arguments": json.dumps({"command": "exact I."}),
+                    "name": "tactic", "arguments": json.dumps({
+                        "command": "trivial" if backend == "lean" else "exact I."
+                    }),
                 },
             }]}, "finish_reason": "tool_calls"}],
             usage={"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
         )
 
     monkeypatch.setattr(litellm, "completion", completion)
-    monkeypatch.setattr(sys, "argv", [
-        "main.py", str(source), "--config", str(cli_environment),
-        "--output-dir", str(output), "--model", "gpt-6-luna", "--max-tokens", "8192"])
+    args = ["main.py", str(source), "--config", str(cli_environment),
+            "--output-dir", str(output), "--model", "gpt-6-luna", "--max-tokens", "8192"]
+    if backend == "lean":
+        args += ["--lean-project", str(_get_proc_cwd())]
+    else:
+        args += ["--backend", "rocq"]
+    monkeypatch.setattr(sys, "argv", args)
     with pytest.raises(SystemExit) as stopped:
         cli.main()
     assert stopped.value.code == 0
@@ -65,19 +79,50 @@ def test_cli_proves_exports_and_preserves_source(cli_environment, tmp_path, monk
     exported = output / source.name
     assert exported.is_file()
     assert list(output.glob("*proof_tree_final.json"))
-    exported.write_text(exported.read_text() + "\nPrint Assumptions target.\n")
-    result = subprocess.run(["coqc", str(exported)], cwd=output,
-                            capture_output=True, text=True, timeout=60)
-    assert "Closed under the global context" in result.stdout
-    assert (tmp_path / "data" / "data" / "tactic_history.json").is_file()
+    if backend == "lean":
+        result = subprocess.run(["lake", "env", "lean", "--stdin"],
+                                input=exported.read_text() + "\n#print axioms target\n",
+                                cwd=_get_proc_cwd(), capture_output=True, text=True, timeout=60)
+        assert "sorryAx" not in result.stdout + result.stderr
+        assert (tmp_path / "data" / "data" / "lean_tactic_history.json").is_file()
+    else:
+        exported.write_text(exported.read_text() + "\nPrint Assumptions target.\n")
+        result = subprocess.run(["coqc", str(exported)], cwd=output,
+                                capture_output=True, text=True, timeout=60)
+        assert "Closed under the global context" in result.stdout
+        assert (tmp_path / "data" / "data" / "tactic_history.json").is_file()
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_cli_rejects_a_non_positive_token_limit(cli_environment, tmp_path, monkeypatch):
-    source = tmp_path / "proof.v"
-    source.write_text("Lemma target : True.\nProof. Admitted.\n")
-    monkeypatch.setattr(sys, "argv", ["main.py", str(source), "--config", str(cli_environment),
-                                      "--max-tokens", "0"])
+@pytest.mark.lean
+def test_lean_cli_interactive_without_api_and_without_overwriting_source(
+        cli_environment, tmp_path, request):
+    if not request.config.getoption("--runlean"):
+        pytest.skip("need --runlean and a built Pantograph REPL")
+    source = tmp_path / "proof.lean"
+    original = "import Lean\ntheorem target : True := by sorry\n"
+    source.write_text(original)
+    result = subprocess.run(
+        [sys.executable, str(Path(cli.__file__)), str(source), "--backend", "lean",
+         "--lean-project", str(_get_proc_cwd()), "--config", str(cli_environment),
+         "--output-dir", str(tmp_path), "--interactive"],
+        input="tactic trivial\n", cwd=tmp_path, text=True, capture_output=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert source.read_text() == original
+    assert "trivial" in (tmp_path / "proof.1.lean").read_text()
+
+
+@pytest.mark.parametrize("flags", [
+    ["--backend", "rocq"],
+    ["--workspace", "."],
+    ["--lean-project", "/missing-lake-project"],
+    ["--max-tokens", "0"],
+])
+def test_cli_rejects_incompatible_prover_options(flags, cli_environment, tmp_path, monkeypatch):
+    source = tmp_path / "proof.lean"
+    source.write_text("theorem target : True := sorry\n")
+    monkeypatch.setattr(sys, "argv", ["main.py", str(source), "--config", str(cli_environment), *flags])
     with pytest.raises(SystemExit) as stopped:
         cli.main()
     assert stopped.value.code == 1

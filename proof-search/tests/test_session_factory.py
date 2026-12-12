@@ -19,13 +19,13 @@ def session(monkeypatch):
 def test_interface_preserves_configuration_and_loads_once(session):
     from prover_backends.rocq.interface import RocqInterface
 
-    options = dict(workspace="/stable/workspace", library_paths=[{"path": "/lib", "name": "lib"}],
-                   auto_setup_coqproject=False, coqproject_extra_options=["-w", "-all"], timeout=60)
-    config = SimpleNamespace(coq=SimpleNamespace(**options))
+    rocq = dict(workspace="/stable/workspace", library_paths=[{"path": "/lib", "name": "lib"}],
+                auto_setup_coqproject=False, coqproject_extra_options=["-w", "-all"])
+    config = SimpleNamespace(rocq=SimpleNamespace(**rocq), prover=SimpleNamespace(timeout=60))
     assert create_coq_interface("/proof.v", config=config, timeout=90) is session
-    RocqInterface.assert_called_once_with("/proof.v", **(options | {"timeout": 90}))
+    RocqInterface.assert_called_once_with("/proof.v", **(rocq | {"timeout": 90}))
     session.load.assert_called_once_with()
-    assert vars(config.coq) == options
+    assert vars(config.rocq) == rocq and config.prover.timeout == 60
 
 
 def test_interface_can_defer_loading(session):

@@ -8,9 +8,11 @@
     "api_base": null,
     "enable_caching": true
   },
-  "coq": {
+  "prover": {
     "timeout": 60,
-    "max_steps": 10,
+    "max_steps": 10
+  },
+  "rocq": {
     "auto_setup_coqproject": true
   },
   "ablation": {

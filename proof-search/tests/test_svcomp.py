@@ -89,7 +89,7 @@ def test_proof_with_correct_tactics():
         # Load configuration from file (this includes library_paths and auto_setup_coqproject)
         config = configure_test_library(ProofAgentConfig.from_file(str(config_file)))
         print(f"✅ Loaded configuration from {config_file}")
-        print(f"📚 Library paths configured: {len(config.coq.library_paths)}")
+        print(f"📚 Library paths configured: {len(config.rocq.library_paths)}")
         
         # Initialize RocqInterface using configuration (agent will auto-create _CoqProject)
         coq_interface = create_coq_interface(coq_file, config=config)

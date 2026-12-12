@@ -1,0 +1,27 @@
+name = "AutoRocqLeanBench"
+version = "0.1.0"
+defaultTargets = ["Why3", "pearl", "frama_c"]
+
+[leanOptions]
+pp.unicode.fun = true
+autoImplicit = false
+relaxedAutoImplicit = false
+weak.linter.mathlibStandardSet = true
+maxSynthPendingDepth = 3
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.35.0"
+
+[[lean_lib]]
+name = "Why3"
+srcDir = ".lake/ntp4vc"
+
+[[lean_lib]]
+name = "pearl"
+srcDir = "../../NTP4VC/data/why3"
+
+[[lean_lib]]
+name = "frama_c"
+srcDir = "../../NTP4VC/data/why3"

@@ -10,7 +10,7 @@ PROJECT_ROOT = Path(__file__).parent.parent
 from prover_backends.rocq.backend import RocqBackend
 from agent.context_manager import ContextManager
 from prover_backends.types import SearchResult
-from prover_backends.rocq.search import ResultReducer
+from prover_backends.results import ResultReducer
 from agent.proof_controller import ProofController
 from tests.test_utils import configure_test_library, temp_example_copy, create_coq_interface
 from utils.config import ProofAgentConfig
@@ -243,7 +243,7 @@ def test_coq_setup():
     print(f"📄 Proof file: {coq_file.name}, {len(content)} characters")
     assert "Proof." in content, "fixture has no proof to open"
 
-    library_paths = load_config().coq.library_paths
+    library_paths = load_config().rocq.library_paths
     assert library_paths, "default_config.json declares no library paths"
     for lib in library_paths:
         lib_path = Path(lib["path"])

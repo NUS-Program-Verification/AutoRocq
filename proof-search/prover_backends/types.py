@@ -15,8 +15,20 @@ class Goal:
 
 
 def goal_index(goals: list[Goal], name: str) -> int:
-    """Return the position of the goal called name, or 0 if none matches."""
-    return next((i for i, goal in enumerate(goals) if goal.name == name), 0)
+    """Return the position of the goal that the tag name selects, or 0 if none matches.
+
+    Follows Lean's `case` lookup over dotted names: an exact match first, then a
+    name ending with the tag's components, then one starting with them.
+    """
+    tag = name.split(".")
+    named = [(i, goal.name.split(".")) for i, goal in enumerate(goals) if goal.name]
+    for matches in (lambda parts: parts == tag,
+                    lambda parts: parts[-len(tag):] == tag,
+                    lambda parts: parts[:len(tag)] == tag):
+        for i, parts in named:
+            if matches(parts):
+                return i
+    return 0
 
 
 @dataclass

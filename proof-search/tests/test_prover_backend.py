@@ -323,6 +323,20 @@ def test_llm_call_uses_the_configured_timeout(tmp_path, monkeypatch):
     assert calls[0]["timeout"] == 123
 
 
+@pytest.mark.parametrize("tactic,error,expected", [
+    ("by_cases h : 0 < r_11✝", "Cannot parse as one tactic block", "rename_i"),
+    ("exact hx1", "Unknown identifier `hx1`", "rename_i"),
+    ("simp [f]", "`simp` made no progress", "unfold f"),
+    ("aesop", "maximum number of heartbeats (200000) has been reached", "targeted tactic"),
+    ("rfl", "Tactic `rfl` failed", None),
+])
+def test_lean_error_hints_answer_the_common_failures(tactic, error, expected):
+    from prover_backends.lean.backend import LeanBackend
+
+    hint = LeanBackend.error_hint(tactic, error)
+    assert (expected in hint) if expected else hint == ""
+
+
 def test_agent_rollback_keeps_user_steps_made_before_its_steps(tmp_path, monkeypatch):
     controller, backend = controller_for(tmp_path)
     monkeypatch.setattr(InteractiveSessionManager, '_setup_readline', lambda self: None)
@@ -386,8 +400,14 @@ def test_agent_rollback_rejects_malformed_steps_without_ending_the_run(tmp_path,
     assert len(controller._tactics_with_states) == backend.get_step_count() == 1
 
 
-@pytest.mark.parametrize("tag, index", [("left", 0), ("right", 1), ("missing", 0)])
-def test_goal_index_finds_the_goal_by_name(tag, index):
+@pytest.mark.parametrize("names, tag, index", [
+    (["x.h", "h"], "h", 1),
+    (["foo", "h.left"], "h", 1),
+    (["inl", "inr"], "inr", 1),
+    (["h.inl", "h.inr"], "inr", 1),
+    (["a", "b"], "missing", 0),
+])
+def test_goal_index_follows_leans_case_lookup_order(names, tag, index):
     from prover_backends.types import Goal, goal_index
-    goals = [Goal(1, "True", name="left"), Goal(2, "True", name="right")]
+    goals = [Goal(i, "True", name=name) for i, name in enumerate(names)]
     assert goal_index(goals, tag) == index

@@ -13,15 +13,15 @@ To discharge a formally stated theorem in Rocq, the agent runs in the following 
 
 ```python
 context = get_initial_context()
-tools = ['plan', 'tactic', 'context_search']
-while not coq.is_proof_complete():
+tools = ['plan', 'tactic', 'query', 'rollback']
+while not prover.is_proof_complete():
     action = llm.next_action(goal, context)
-    coq.apply(action)
+    prover.apply(action)
     context.update()
     goal.update()
 ```
 
-where the LLM interacts with the Rocq proof assistant (via [CoqPyt](https://github.com/sr-lab/coqpyt)) in real time to develop a proof. 
+where the LLM interacts with the prover in real time to develop a proof: Rocq through [CoqPyt](https://github.com/sr-lab/coqpyt), or Lean through [Pantograph](https://github.com/leanprover/Pantograph).
 
 ---
 
@@ -51,6 +51,8 @@ dockerfile/                        # Dockerfile of AutoRocq and comparison tools
 eval/                              # Directory for eval results
 └── final/                         # Final evluation results
 
+NTP4VC/                            # Lean verification benchmark (submodule)
+
 proof-search/                      # Directory of proof agent src
 ├── main.py                        # Entry point
 ├── agent/                         
@@ -58,15 +60,29 @@ proof-search/                      # Directory of proof agent src
 │   ├── context_manager.py         # LLM interaction and context management
 │   ├── history_recorder.py        # Manages proof histories
 │   ├── proof_tree.py              # Manages proof tree
-│   └── interactive_session.py     # Interactive REPL loop
+│   ├── interactive_session.py     # Interactive REPL loop
+│   └── visualizer.py              # Terminal rendering of actions and state
 ├── prover_backends/
 │   ├── base.py                    # Agent-facing backend contract
 │   ├── interface.py               # Prover execution contract
 │   ├── types.py                   # Shared goal and result types
-│   └── rocq/                      # Rocq-specific implementation
-│       ├── backend.py             # Prompts, tactic policies, and search
-│       ├── interface.py           # Native execution, state, and session management
-│       └── coqpyt/                # Vendored Rocq client
+│   ├── results.py                 # Size limits and ranking for query results
+│   ├── rocq/                      # Rocq implementation
+│   │   ├── backend.py             # Tactic policies and search
+│   │   ├── interface.py           # Native execution, state, and session management
+│   │   ├── prompts.py             # Model instructions and tool definitions
+│   │   ├── search.py              # Rocq query commands
+│   │   ├── scratch.py             # Working copy of the proof file
+│   │   ├── text.py                # Rocq text processing and error hints
+│   │   └── coqpyt/                # Vendored Rocq client
+│   └── lean/                      # Lean implementation
+│       ├── backend.py             # Tactic policies and search
+│       ├── interface.py           # Proof states, rollback, and verification
+│       ├── prompts.py             # Model instructions and tool definitions
+│       └── pantograph/            # Vendored Lean client and REPL
+├── configs/                       # Config files and their reference
+├── lean-project/                  # Lake project for the NTP4VC corpus
+├── tests/                         # Test suite
 └── utils/                         # Helper functions
 
 scripts/                           # Directory of scripts
@@ -76,9 +92,40 @@ scripts/                           # Directory of scripts
 
 The agent uses `ProverBackend` for prover-specific policies. Each backend uses
 `ProverInterface` for execution, queries, normalized goals, and checkpoints.
-For Rocq, `RocqInterface` manages CoqPyt directly and keeps its objects and caches
-behind that boundary. A Lean backend can provide its own interface implementation
-under `prover_backends/lean/` without changing the agent or the Rocq client.
+`RocqInterface` keeps CoqPyt's objects and caches behind that boundary, and
+`LeanInterface` does the same for the Pantograph REPL.
+
+### Lean native client and benchmark tests
+
+`prover_backends/lean/pantograph/` (under `proof-search`) vendors PyPantograph
+0.3.19 and the Pantograph 0.3.20 engine for Lean 4.35.0. Exact upstream commits
+are recorded in `pantograph/upstream.json`. Only the `repl` build is vendored;
+upstream's Lean test suite, `tomograph`, and contributor docs are omitted. Local
+adaptations use relative Python imports, locate the locally built engine, support
+Python 3.10 annotations, and extend the REPL protocol for header reuse and sorry
+collection. The agent-facing backend is `prover_backends/lean/backend.py`.
+
+[NTP4VC](https://github.com/xqyww123/NTP4VC) is a Git submodule pinned by this
+repository, like AutoRocq-bench. Tests select its 600 Lean targets using the
+upstream `test_set.lean.txt.lst`; their transitive source dependencies comprise
+871 Lean files. The full upstream checkout also contains other benchmark data.
+
+With `elan` and `lake` on PATH, run from the repository root:
+
+```bash
+git submodule update --init NTP4VC
+(cd proof-search/prover_backends/lean/pantograph/_native && lake build repl)
+python3 proof-search/lean-project/prepare.py
+(cd proof-search/lean-project && lake exe cache get)
+cd proof-search
+python3 -m pytest tests/test_ntp4vc.py tests/test_pantograph.py --runlean -q
+```
+
+Without `--runlean`, native execution is skipped. For a shorter native check,
+run only `tests/test_pantograph.py`: it covers goal identities, rollback, shared
+witnesses, rejected tactics, and three NTP4VC proofs verified independently by Lean.
+The original benchmark targets contain `sorry`; compiling them checks loading
+and elaboration, not proof completion. Lake build artifacts are ignored by Git.
 
 ### Setup Instructions (local)
 

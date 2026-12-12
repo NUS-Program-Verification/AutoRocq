@@ -17,11 +17,11 @@ def create_coq_interface(file_path, *, config=None, load=True, **options):
 
     if config is not None:
         defaults = {
-            "workspace": config.coq.workspace or str(Path(file_path).parent),
-            "library_paths": config.coq.library_paths,
-            "auto_setup_coqproject": config.coq.auto_setup_coqproject,
-            "coqproject_extra_options": config.coq.coqproject_extra_options,
-            "timeout": config.coq.timeout,
+            "workspace": config.rocq.workspace or str(Path(file_path).parent),
+            "library_paths": config.rocq.library_paths,
+            "auto_setup_coqproject": config.rocq.auto_setup_coqproject,
+            "coqproject_extra_options": config.rocq.coqproject_extra_options,
+            "timeout": config.prover.timeout,
         }
         defaults.update(options)
         options = defaults
@@ -65,9 +65,9 @@ def configure_test_library(config):
         pytest.fail(f"libautorocq source not found at {library_path}")
     if not (library_path / "BuiltIn.vo").is_file():
         pytest.fail(f"libautorocq is not compiled at {library_path}")
-    config.coq.library_paths = [{"path": str(library_path), "name": "libframac"}]
+    config.rocq.library_paths = [{"path": str(library_path), "name": "libframac"}]
     LIBRARY_WORKSPACE.mkdir(parents=True, exist_ok=True)
-    config.coq.workspace = str(LIBRARY_WORKSPACE)
+    config.rocq.workspace = str(LIBRARY_WORKSPACE)
     return config
 
 
