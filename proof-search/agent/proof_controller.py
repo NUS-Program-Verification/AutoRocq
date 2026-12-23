@@ -353,7 +353,7 @@ class ProofController:
                 self.gen_step_count += 1
                 tactic_content = self.context_manager.get_tactic(decision_content, tool_call_id)
 
-                if tactic_content.startswith(("Search", "Print", "Check", "About")):
+                if tactic_content.startswith(("Search", "Print", "Check", "About", "Locate")):
                     prompt = f"You have supplied a 'query' as a 'tactic'. Please call the 'query' tool instead.\n"
                     query_response = self._run_query(decision_content, tool_call_id)
                     prompt += query_response
@@ -407,8 +407,11 @@ class ProofController:
                         success = self._try_hammer()
 
                     if not success:
-                        prompt += f"Tactic application failed with error: {failed_error}\n"
-                        prompt += hints_from_error(tactic_content, failed_error)
+                        if self.enable_error_feedback:
+                            prompt += f"Tactic application failed with error: {failed_error}\n"
+                            prompt += hints_from_error(tactic_content, failed_error)
+                        else:
+                            prompt += "Tactic application failed.\n"
                         if consecutive_errors > self.max_errors:
                             prompt += "\nIf errors persist, you may consider using other available tools."
                         prompt += self._provide_history_feedback(consecutive_errors)
@@ -533,7 +536,8 @@ class ProofController:
                 hypotheses_before=state['hypotheses_before'],
                 hypotheses_after=state['hypotheses_after'],
                 theorem_name=self.current_theorem_name,
-                step_number=state['step_number']
+                step_number=state['step_number'],
+                source=state.get('source', 'agent'),
             )
 
     def _handle_successful_tactic(self, successful_tactic, subgoals_before, subgoals_after, goals_before, goals_after, hypotheses_before, hypotheses_after) -> Dict[str, Any]:

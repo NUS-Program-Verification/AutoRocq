@@ -58,18 +58,15 @@ RANK_ENTRIES = [
 ]
 
 # len(content), query_type -> the band ResultReducer must pick.
-# Boundaries matter: max_small_result is inclusive, so 500 is still "none" and
-# 501 is the first medium result.
+# Boundaries matter: max_small_result is inclusive, so 1000 is still "none" and
+# 1001 is the first reduced result.
 REDUCTION_BANDS = [
     (100, "direct_search", "none"),
     (100, "direct_print", "none"),
-    (500, "direct_search", "none"),
-    (500, "direct_print", "none"),
-    (501, "direct_search", "boundary_aware_truncation"),
-    (501, "direct_print", "simple_truncation"),
-    (750, "direct_search", "boundary_aware_truncation"),
-    (1000, "direct_search", "boundary_aware_truncation"),
-    (1000, "direct_print", "simple_truncation"),
+    (501, "direct_search", "none"),
+    (501, "direct_print", "none"),
+    (1000, "direct_search", "none"),
+    (1000, "direct_print", "none"),
     (1001, "direct_search", "structured_summary"),
     (1001, "direct_print", "boundary_aware_truncation"),
     (5000, "direct_search", "structured_summary"),
@@ -399,14 +396,10 @@ def test_goal_context_reranks_entries():
 def test_reduction_bands():
     """ResultReducer picks its strategy from len(content) alone -- pin every band.
 
-    Three known oddities are recorded by these expectations rather than fixed
-    here, since fixing them changes agent behaviour:
-      * boundary_aware_truncation appends its trailing marker without budgeting
-        for it, so it can return more than max_size (1001 -> 1036 at cap 1000);
-      * simple_truncation on 501-1000 chars appends "... (truncated)" without
-        truncating anything, growing the string;
-      * a 501-1000 char search result is labelled boundary_aware_truncation
-        even though _boundary_aware_truncation returns it untouched.
+    One known oddity is recorded by these expectations rather than fixed here,
+    since fixing it changes agent behaviour: boundary_aware_truncation appends
+    its trailing marker without budgeting for it, so it can return more than
+    max_size (1001 -> 1036 at cap 1000).
     """
     print("\n📏 Testing reduction band selection:")
     reducer = ResultReducer()
