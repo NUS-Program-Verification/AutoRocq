@@ -8,7 +8,7 @@ import uuid
 from functools import lru_cache
 from typing import Optional, Tuple, Union, List, Dict
 
-from coqpyt.lsp.structs import (
+from prover_backends.rocq.coqpyt.lsp.structs import (
     TextDocumentItem,
     TextDocumentIdentifier,
     VersionedTextDocumentIdentifier,
@@ -16,17 +16,18 @@ from coqpyt.lsp.structs import (
     ResponseError,
     ErrorCodes,
 )
-from coqpyt.lsp.structs import Result, Query, Range, GoalAnswer, Position
-from coqpyt.lsp.client import CoqLspClient
-from coqpyt.coq.structs import TermType, Step, Term, ProofStep, ProofTerm
-from coqpyt.coq.exceptions import *
-from coqpyt.coq.changes import *
-from coqpyt.coq.context import FileContext
-from coqpyt.coq.base_file import CoqFile
+from prover_backends.rocq.coqpyt.lsp.structs import Result, Query, Range, GoalAnswer, Position
+from prover_backends.rocq.coqpyt.lsp.client import CoqLspClient
+from prover_backends.rocq.coqpyt.coq.structs import TermType, Step, Term, ProofStep, ProofTerm
+from prover_backends.rocq.coqpyt.coq.exceptions import *
+from prover_backends.rocq.coqpyt.coq.changes import *
+from prover_backends.rocq.coqpyt.coq.context import FileContext
+from prover_backends.rocq.coqpyt.coq.base_file import CoqFile
 
 
 class _AuxFile(object):
-    CACHE_NAME = "coqpyt_cache"
+    # Pickled terms encode the vendored Python module namespace.
+    CACHE_NAME = "autorocq_rocq_coqpyt_cache"
 
     def __init__(
         self,

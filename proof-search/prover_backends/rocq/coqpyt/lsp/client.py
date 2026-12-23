@@ -1,5 +1,5 @@
-from coqpyt.lsp import structs
-from coqpyt.lsp.endpoint import LspEndpoint
+from prover_backends.rocq.coqpyt.lsp import structs
+from prover_backends.rocq.coqpyt.lsp.endpoint import LspEndpoint
 
 
 class LspClient(object):
@@ -231,8 +231,8 @@ import sys
 import threading
 import subprocess
 from typing import Tuple, Dict, List, Optional
-from coqpyt.lsp.structs import *
-from coqpyt.lsp.json_rpc_endpoint import JsonRpcEndpoint
+from prover_backends.rocq.coqpyt.lsp.structs import *
+from prover_backends.rocq.coqpyt.lsp.json_rpc_endpoint import JsonRpcEndpoint
 
 
 class CoqLspClient(LspClient):

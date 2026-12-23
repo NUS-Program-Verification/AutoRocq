@@ -1,7 +1,7 @@
 import os
 
-from coqpyt.lsp.structs import *
-from coqpyt.lsp.client import CoqLspClient
+from prover_backends.rocq.coqpyt.lsp.structs import *
+from prover_backends.rocq.coqpyt.lsp.client import CoqLspClient
 
 
 def test_save_vo():

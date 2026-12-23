@@ -1,5 +1,5 @@
 from typing import List
-from coqpyt.coq.structs import Diagnostic
+from prover_backends.rocq.coqpyt.coq.structs import Diagnostic
 
 
 class InvalidChangeException(Exception):

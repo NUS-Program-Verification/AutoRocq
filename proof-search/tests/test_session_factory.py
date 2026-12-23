@@ -11,7 +11,7 @@ def session(monkeypatch):
     session = Mock()
     session.load.return_value = True
     session.get_last_error.return_value = "load failed"
-    for target in ("backend.coq_interface.CoqInterface", "coqpyt.coq.proof_file.ProofFile"):
+    for target in ("backend.coq_interface.CoqInterface", "prover_backends.rocq.coqpyt.coq.proof_file.ProofFile"):
         monkeypatch.setattr(target, Mock(return_value=session))
     return session
 
@@ -34,7 +34,7 @@ def test_interface_can_defer_loading(session):
 
 
 def test_raw_session_uses_disk_cache(session):
-    from coqpyt.coq.proof_file import ProofFile
+    from prover_backends.rocq.coqpyt.coq.proof_file import ProofFile
 
     create_proof_file("/proof.v", timeout=60)
     ProofFile.assert_called_once_with("/proof.v", timeout=60, use_disk_cache=True)

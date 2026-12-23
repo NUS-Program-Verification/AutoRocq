@@ -1,7 +1,7 @@
 import os
 import pytest
 
-from coqpyt import lsp
+from prover_backends.rocq.coqpyt import lsp
 
 JSON_RPC_RESULT_LIST = [
     'Content-Length: 40\r\n\r\n{"key_str": "some_string", "key_num": 1}'.encode(

@@ -3,7 +3,7 @@ import json
 import logging
 import threading
 
-from coqpyt.lsp import structs
+from prover_backends.rocq.coqpyt.lsp import structs
 
 JSON_RPC_REQ_FORMAT = "Content-Length: {json_string_len}\r\n\r\n{json_string}"
 LEN_HEADER = "Content-Length: "

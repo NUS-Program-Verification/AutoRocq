@@ -1,8 +1,8 @@
 import pytest
 
-from coqpyt.lsp.structs import *
-from coqpyt.coq.exceptions import *
-from coqpyt.coq.structs import TermType
+from prover_backends.rocq.coqpyt.lsp.structs import *
+from prover_backends.rocq.coqpyt.coq.exceptions import *
+from prover_backends.rocq.coqpyt.coq.structs import TermType
 
 from utility import *
 from utility import SetupProofFile, check_proofs, compare_context

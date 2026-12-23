@@ -37,7 +37,7 @@ def create_coq_interface(file_path, *, config=None, load=True, **options):
 
 def create_proof_file(file_path, **options):
     """Load a raw CoqPyt session with library disk caching enabled by default."""
-    from coqpyt.coq.proof_file import ProofFile
+    from prover_backends.rocq.coqpyt.coq.proof_file import ProofFile
 
     options.setdefault("use_disk_cache", True)
     proof_file = ProofFile(str(file_path), **options)

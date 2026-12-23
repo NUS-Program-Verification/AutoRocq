@@ -13,7 +13,7 @@ import pytest
 
 PROJECT_ROOT = Path(__file__).parent.parent
 
-from coqpyt.coq.exceptions import InvalidChangeException
+from prover_backends.rocq.coqpyt.coq.exceptions import InvalidChangeException
 from tests.test_utils import configure_test_library, temp_example_copy, create_proof_file
 from utils.config import ProofAgentConfig
 

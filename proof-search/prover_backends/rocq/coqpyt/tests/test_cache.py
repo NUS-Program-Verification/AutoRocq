@@ -1,4 +1,4 @@
-from coqpyt.coq.proof_file import _AuxFile, ProofFile
+from prover_backends.rocq.coqpyt.coq.proof_file import _AuxFile, ProofFile
 
 
 def test_set_cache_size():
