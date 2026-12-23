@@ -6,8 +6,6 @@ import pytest
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
 
-import logging
-
 from agent.context_manager import ContextManager
 from agent.proof_controller import ProofController
 from utils.config import ProofAgentConfig

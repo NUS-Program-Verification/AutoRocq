@@ -38,17 +38,16 @@ QUERY_EXPECTATIONS = [
     ("Check to_sint32.", ["to_sint32", "int -> int"]),
 ]
 
-# method, argument, goal context, fragments the content must contain
+# query, goal context, fragments the content must contain
 SEARCH_EXPECTATIONS = [
-    ("search_lemma", "Z.abs", "0 <= Z.abs x", ["Z.abs"]),
-    ("search_lemma", "to_sint32", "is_sint32 (to_sint32 x)", ["to_sint32"]),
-    ("search_pattern", "(_ <= _)", "x <= y -> y <= z -> x <= z", ["<="]),
-    ("print_definition", "nat", "", ["Inductive nat : Set"]),
-    ("print_definition", "bool", "", ["Inductive bool : Set"]),
-    ("check_term", "to_sint32", "", ["to_sint32"]),
-    ("about_identifier", "Z.abs", "", ["Z.abs"]),
-    ("locate_definition", "le", "", ["le"]),
-    ("search", "Print bool.", "", ["Inductive bool : Set"]),
+    ("Search Z.abs.", "0 <= Z.abs x", ["Z.abs"]),
+    ("Search to_sint32.", "is_sint32 (to_sint32 x)", ["to_sint32"]),
+    ("Search (_ <= _).", "x <= y -> y <= z -> x <= z", ["<="]),
+    ("Print nat.", "", ["Inductive nat : Set"]),
+    ("Print bool.", "", ["Inductive bool : Set"]),
+    ("Check to_sint32.", "", ["to_sint32"]),
+    ("About Z.abs.", "", ["Z.abs"]),
+    ("Locate le.", "", ["le"]),
 ]
 
 # Entries shaped like _parse_search_entries output, for the ranking tests.
@@ -62,19 +61,19 @@ RANK_ENTRIES = [
 # Boundaries matter: max_small_result is inclusive, so 500 is still "none" and
 # 501 is the first medium result.
 REDUCTION_BANDS = [
-    (100, "search_lemma", "none"),
-    (100, "print_definition", "none"),
-    (500, "search_lemma", "none"),
-    (500, "print_definition", "none"),
-    (501, "search_lemma", "boundary_aware_truncation"),
-    (501, "print_definition", "simple_truncation"),
-    (750, "search_lemma", "boundary_aware_truncation"),
-    (1000, "search_lemma", "boundary_aware_truncation"),
-    (1000, "print_definition", "simple_truncation"),
-    (1001, "search_lemma", "structured_summary"),
-    (1001, "print_definition", "boundary_aware_truncation"),
-    (5000, "search_lemma", "structured_summary"),
-    (5000, "print_definition", "boundary_aware_truncation"),
+    (100, "direct_search", "none"),
+    (100, "direct_print", "none"),
+    (500, "direct_search", "none"),
+    (500, "direct_print", "none"),
+    (501, "direct_search", "boundary_aware_truncation"),
+    (501, "direct_print", "simple_truncation"),
+    (750, "direct_search", "boundary_aware_truncation"),
+    (1000, "direct_search", "boundary_aware_truncation"),
+    (1000, "direct_print", "simple_truncation"),
+    (1001, "direct_search", "structured_summary"),
+    (1001, "direct_print", "boundary_aware_truncation"),
+    (5000, "direct_search", "structured_summary"),
+    (5000, "direct_print", "boundary_aware_truncation"),
 ]
 
 
@@ -281,11 +280,8 @@ def test_command_search_returns_real_content():
     coq_search = ContextSearch(get_interface())
     small_result_limit = ResultReducer().max_small_result
 
-    for method_name, argument, goal_context, expected in SEARCH_EXPECTATIONS:
-        method = getattr(coq_search, method_name)
-        result = method(argument) if not goal_context else method(argument, goal_context)
-
-        label = f"{method_name}({argument})"
+    for label, goal_context, expected in SEARCH_EXPECTATIONS:
+        result = coq_search.search(label, goal_context)
         assert_real_result(label, result.content)
         assert not result.metadata.get("error"), f"{label}: {result.metadata}"
         for fragment in expected:
@@ -316,16 +312,16 @@ def test_command_search_returns_real_content():
 def test_large_results_are_summarized():
     """A genuinely large search must be cut down, not passed through."""
     coq_search = ContextSearch(get_interface())
-    result = coq_search.search_pattern("(_ <= _)", "x <= y -> y <= z -> x <= z")
+    result = coq_search.search("Search (_ <= _).", "x <= y -> y <= z -> x <= z")
 
-    assert_real_result("search_pattern((_ <= _))", result.content)
+    assert_real_result("Search (_ <= _).", result.content)
     assert result.original_size > 1000, (
         f"expected a large result to summarize, got {result.original_size} chars"
     )
     assert result.reduction_applied == "structured_summary"
     assert result.result_size < result.original_size
     print(
-        f"\n💾 search_pattern((_ <= _)): {result.original_size} -> "
+        f"\n💾 Search (_ <= _).: {result.original_size} -> "
         f"{result.result_size} chars [{result.reduction_applied}]"
     )
 
@@ -339,11 +335,11 @@ def test_a_search_with_no_hits_reports_no_results():
     """
     coq_search = ContextSearch(get_interface())
 
-    hit = coq_search.search_lemma("Z.abs", "0 <= Z.abs x")
+    hit = coq_search.search("Search Z.abs.", "0 <= Z.abs x")
     assert hit.source == "coq_command"
     assert hit.result_size > 0 and "No results found" not in hit.content
 
-    miss = coq_search.search_lemma("definitely_not_a_lemma_xyz")
+    miss = coq_search.search("Search definitely_not_a_lemma_xyz.")
     assert "No results found" in miss.content, (
         f"a search with no hits should say so, got {miss.content[:200]!r}"
     )
@@ -355,8 +351,8 @@ def test_goal_context_changes_the_summary():
     # One reducer per call: _structured_summarization mutates result_hit_count,
     # so a shared instance would make this order-dependent.
     def summarize(goal_context):
-        return ContextSearch(get_interface()).search_pattern(
-            "(_ <= _)", goal_context
+        return ContextSearch(get_interface()).search(
+            "Search (_ <= _).", goal_context
         ).content
 
     no_context = summarize("")
@@ -415,7 +411,7 @@ def test_reduction_bands():
     print("\n📏 Testing reduction band selection:")
     reducer = ResultReducer()
 
-    assert reducer.reduce_result("", "search_lemma", "") == ("", "none")
+    assert reducer.reduce_result("", "direct_search", "") == ("", "none")
 
     for size, query_type, expected in REDUCTION_BANDS:
         content = make_search_output(size)
