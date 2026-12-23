@@ -8,9 +8,9 @@ import yaml
 from abc import ABC, abstractmethod
 from typing import Tuple, List, Dict, Union, Any
 
-from coqpyt.coq.proof_file import ProofFile, ProofStep, ProofTerm
-from coqpyt.coq.structs import TermType, Term
-from coqpyt.lsp.structs import *
+from prover_backends.rocq.coqpyt.coq.proof_file import ProofFile, ProofStep, ProofTerm
+from prover_backends.rocq.coqpyt.coq.structs import TermType, Term
+from prover_backends.rocq.coqpyt.lsp.structs import *
 
 
 class SetupProofFile(ABC):

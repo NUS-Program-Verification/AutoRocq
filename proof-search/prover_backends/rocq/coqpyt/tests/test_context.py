@@ -1,5 +1,5 @@
-from coqpyt.coq.context import FileContext
-from coqpyt.coq.structs import Term, TermType, Step
+from prover_backends.rocq.coqpyt.coq.context import FileContext
+from prover_backends.rocq.coqpyt.coq.structs import Term, TermType, Step
 
 
 def test_notation_colon_problem():

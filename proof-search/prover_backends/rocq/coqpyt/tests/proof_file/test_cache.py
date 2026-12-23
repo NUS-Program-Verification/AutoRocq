@@ -1,7 +1,7 @@
 from utility import *
 
-from coqpyt.coq.structs import Term
-from coqpyt.coq.proof_file import ProofFile
+from prover_backends.rocq.coqpyt.coq.structs import Term
+from prover_backends.rocq.coqpyt.coq.proof_file import ProofFile
 
 
 class TestCache:

@@ -4,7 +4,7 @@ import logging
 from typing import List, Dict
 from urllib.parse import unquote
 
-from coqpyt.lsp import structs
+from prover_backends.rocq.coqpyt.lsp import structs
 
 
 class LspEndpoint(threading.Thread):

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 
-from coqpyt.coq.exceptions import InvalidChangeException
+from prover_backends.rocq.coqpyt.coq.exceptions import InvalidChangeException
 from tests.test_utils import temp_example_copy, create_proof_file
 
 # `reflexivity.` alone closes example.v's goal; this route goes through both
@@ -111,3 +111,42 @@ def test_an_invalid_step_is_rejected_and_pop_rewinds(proof_file):
     for step in CORRECT_PROOF + ["  Qed."]:
         proof_file.append_step(unproven, step)
     assert proof_file.unproven_proofs == []
+
+
+def test_relocated_client_and_cache_need_no_top_level_package(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+
+    from prover_backends.rocq.coqpyt.coq.proof_file import _AuxFile
+    from prover_backends.rocq.coqpyt.coq.structs import Step, Term, TermType
+
+    cache_path = tmp_path / _AuxFile.CACHE_NAME
+    legacy_path = tmp_path / 'coqpyt_cache'
+    legacy_path.mkdir()
+    (legacy_path / 'library').write_bytes(b'incompatible legacy pickle')
+    monkeypatch.setattr(_AuxFile, 'get_coqpyt_disk_cache_loc', classmethod(lambda cls: str(cache_path)))
+    assert _AuxFile.get_from_disk_cache('library') is None
+    term = Term(Step('Lemma t : True.', 't', None), TermType.LEMMA, 'proof.v', [])
+    _AuxFile.to_disk_cache('library', {'t': term})
+
+    script = '''
+import importlib.abc
+import sys
+class RejectLegacy(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, *args):
+        if fullname == "coqpyt" or fullname.startswith("coqpyt."):
+            raise AssertionError("Top-level CoqPyt import: " + fullname)
+sys.meta_path.insert(0, RejectLegacy())
+from backend.coq_interface import CoqInterface
+from prover_backends.rocq.coqpyt.coq.proof_file import _AuxFile
+from prover_backends.rocq.coqpyt.coq.structs import Term, TermType
+_AuxFile.get_coqpyt_disk_cache_loc = classmethod(lambda cls: sys.argv[1])
+term = _AuxFile.get_from_disk_cache('library')['t']
+assert isinstance(term, Term) and term.type is TermType.LEMMA and term.text == 't'
+assert 'coqpyt' not in sys.modules
+'''
+    result = subprocess.run([sys.executable, '-c', script, str(cache_path)],
+                            cwd=Path(__file__).resolve().parents[1],
+                            text=True, capture_output=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert (legacy_path / 'library').read_bytes() == b'incompatible legacy pickle'

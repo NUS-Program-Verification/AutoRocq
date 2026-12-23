@@ -4,8 +4,8 @@ import atexit
 import os
 import re
 from typing import List, Dict, Any, Optional
-from coqpyt.coq.proof_file import ProofFile
-from coqpyt.coq.exceptions import InvalidChangeException
+from prover_backends.rocq.coqpyt.coq.proof_file import ProofFile
+from prover_backends.rocq.coqpyt.coq.exceptions import InvalidChangeException
 from pathlib import Path
 from utils.logger import setup_logger, clean_ansi_codes
 from utils.scratch import ScratchProof

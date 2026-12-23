@@ -61,7 +61,9 @@ proof-search/                      # Directory of proof agent src
 │   ├── proof_tree.py              # Manages proof tree
 │   └── interactive_session.py     # Interactive REPL loop
 ├── backend/                       # Interface with CoqPyt
-├── coqpyt/                        # Interact with Coq
+├── prover_backends/
+│   └── rocq/
+│       └── coqpyt/                # Vendored Rocq client
 └── utils/                         # Helper functions
 
 scripts/                           # Directory of scripts

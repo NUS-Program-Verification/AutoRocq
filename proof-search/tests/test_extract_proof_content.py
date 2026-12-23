@@ -12,7 +12,7 @@ from tests.test_utils import (
     configure_test_library, create_coq_interface, create_proof_file, temp_example_copy,
 )
 from utils.coq_utils import extract_essential_proof_content
-from coqpyt.lsp.structs import Position, Range
+from prover_backends.rocq.coqpyt.lsp.structs import Position, Range
 from utils.config import ProofAgentConfig
 from agent.context_manager import ContextManager
 from utils.logger import setup_logger

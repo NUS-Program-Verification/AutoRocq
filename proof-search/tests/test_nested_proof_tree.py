@@ -3,7 +3,7 @@ from agent.proof_controller import ProofController
 from agent.proof_tree import ProofTree
 from agent.context_manager import ContextManager
 from backend.coq_interface import CoqInterface
-from coqpyt.lsp.structs import Goal, Hyp
+from prover_backends.rocq.coqpyt.lsp.structs import Goal, Hyp
 import pytest
 
 

@@ -5,7 +5,7 @@ import tempfile
 from copy import deepcopy
 from typing import Optional, List, Tuple
 
-from coqpyt.lsp.structs import (
+from prover_backends.rocq.coqpyt.lsp.structs import (
     TextDocumentItem,
     TextDocumentIdentifier,
     VersionedTextDocumentIdentifier,
@@ -14,12 +14,12 @@ from coqpyt.lsp.structs import (
     ErrorCodes,
     Diagnostic,
 )
-from coqpyt.lsp.structs import Position, RangedSpan, Range
-from coqpyt.lsp.client import CoqLspClient
-from coqpyt.coq.exceptions import *
-from coqpyt.coq.changes import *
-from coqpyt.coq.structs import Step
-from coqpyt.coq.context import FileContext
+from prover_backends.rocq.coqpyt.lsp.structs import Position, RangedSpan, Range
+from prover_backends.rocq.coqpyt.lsp.client import CoqLspClient
+from prover_backends.rocq.coqpyt.coq.exceptions import *
+from prover_backends.rocq.coqpyt.coq.changes import *
+from prover_backends.rocq.coqpyt.coq.structs import Step
+from prover_backends.rocq.coqpyt.coq.context import FileContext
 
 
 class CoqFile(object):

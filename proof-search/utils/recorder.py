@@ -19,7 +19,7 @@ import pandas as pd
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Any
-from coqpyt.coq.proof_file import ProofFile
+from prover_backends.rocq.coqpyt.coq.proof_file import ProofFile
 from utils.logger import setup_logger
 
 

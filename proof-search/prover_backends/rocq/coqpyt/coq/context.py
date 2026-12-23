@@ -3,8 +3,8 @@ import subprocess
 from packaging import version
 from typing import Optional, List, Dict, Tuple, Union
 
-from coqpyt.coq.exceptions import NotationNotFoundException
-from coqpyt.coq.structs import SegmentType, SegmentStack, Step, TermType, Term
+from prover_backends.rocq.coqpyt.coq.exceptions import NotationNotFoundException
+from prover_backends.rocq.coqpyt.coq.structs import SegmentType, SegmentStack, Step, TermType, Term
 
 
 class FileContext:

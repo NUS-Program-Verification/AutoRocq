@@ -1,8 +1,8 @@
 import pytest
 
-from coqpyt.lsp.structs import *
-from coqpyt.coq.exceptions import *
-from coqpyt.coq.changes import *
+from prover_backends.rocq.coqpyt.lsp.structs import *
+from prover_backends.rocq.coqpyt.coq.exceptions import *
+from prover_backends.rocq.coqpyt.coq.changes import *
 
 from utility import *
 from utility import SetupProofFile, check_proof, get_test_proofs, add_step_defaults
