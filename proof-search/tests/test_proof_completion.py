@@ -69,7 +69,7 @@ def test_is_ready_for_qed_predicts_without_acting(coq):
 def test_completion_uses_the_structured_goal_state(coq, monkeypatch):
     monkeypatch.setattr(coq, "get_goal_str", lambda: "No more goals.")
 
-    assert coq.get_subgoals()
+    assert coq.get_goal_state().goals
     assert not coq.is_ready_for_qed()
     assert not coq.is_proof_complete()
 

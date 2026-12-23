@@ -3,11 +3,10 @@ from pathlib import Path
 
 import pytest
 
-# Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
 
-import logging
 
+from prover_backends.rocq.backend import RocqBackend
 from agent.context_manager import ContextManager
 from agent.proof_controller import ProofController
 from utils.config import ProofAgentConfig
@@ -18,7 +17,7 @@ coq_file = temp_example_copy("main_loop_invariant_2_established_Coq.v")
 config_file = PROJECT_ROOT / "configs" / "default_config.json"
 
 def print_current_goals(coq_interface):
-    """Print current goals from the CoqInterface"""
+    """Print current goals from the RocqInterface"""
     '''
     print("\n🎯 Current Goals:")
     try:
@@ -33,7 +32,7 @@ def print_current_goals(coq_interface):
     pass
 
 def print_steps(coq_interface):
-    """Print proof steps using CoqInterface"""
+    """Print proof steps using RocqInterface"""
     print("== Proof Steps ==")
     try:
         if coq_interface.proof and coq_interface.proof.steps:
@@ -122,11 +121,11 @@ def test_llm_proof_generation_with_controller():
             print(f"   - {lib['name']}: {lib['path']}")
         print(f"⚙️ Auto setup CoqProject: {config.coq.auto_setup_coqproject}")
         
-        # Initialize CoqInterface using configuration
+        # Initialize RocqInterface using configuration
         coq_interface = create_coq_interface(coq_file, config=config)
         
         try:
-            print("✅ Created CoqInterface with auto-configured libraries")
+            print("✅ Created RocqInterface with auto-configured libraries")
             
             # Load the cleaned file
             
@@ -135,7 +134,7 @@ def test_llm_proof_generation_with_controller():
             # Initialize ContextManager
             print("🤖 Initializing LLM ContextManager...")
             context_manager = ContextManager(
-                coq_interface,
+                RocqBackend(coq_interface),
                 api_key=config.llm.api_key,
                 enable_history_context=getattr(config, "enable_history_context", True),
                 enable_context_search=getattr(config, "enable_context_search", True),
@@ -155,16 +154,10 @@ def test_llm_proof_generation_with_controller():
             
             print("✅ ContextManager initialized successfully")
             
-            # Check if context search is available
-            if hasattr(context_manager, 'context_search') and context_manager.context_search:
-                print("🔍 ✅ Context search is available")
-            else:
-                print("🔍 ⚠️ Context search not available")
-            
             # Initialize ProofController with updated parameters
             print("🔧 Initializing ProofController with error handling...")
             controller = ProofController(
-                coq_interface=coq_interface,
+                backend=RocqBackend(coq_interface),
                 context_manager=context_manager,
                 max_steps=100,  # Reasonable limit for testing
                 enable_error_feedback=getattr(config, "enable_error_feedback", True),
@@ -174,12 +167,8 @@ def test_llm_proof_generation_with_controller():
             print("✅ ProofController initialized successfully")
             
             # Get proof status after loading cleaned file
-            status = coq_interface.get_proof_status()
-            print(f"📊 Proof status after cleaning: loaded={status.get('has_proof')}, steps={status.get('proof_steps')}")
-            
-            assert status.get("has_proof", False), status
-            
-            print(f"🎯 Working on clean proof with {status['proof_steps']} initial steps")
+            assert coq_interface.has_active_proof()
+            print(f"🎯 Working on clean proof with {coq_interface.get_step_count()} initial steps")
             
             # Show initial state after cleaning
             print("\n" + "="*60)
@@ -246,16 +235,15 @@ def test_llm_proof_generation_with_controller():
                 print(f"   - Query usage: {len(controller.query_commands) / total_commands * 100:.1f}%")
             
             # Check final proof status
-            final_status = coq_interface.get_proof_status()
             is_complete = is_successful
             
             print(f"\n🎯 Final Proof Status:")
             print(f"   - Controller reports success: {is_successful}")
-            print(f"   - Proof steps: {final_status.get('proof_steps', 'unknown')}")
+            print(f"   - Proof steps: {coq_interface.get_step_count()}")
             
             try:
                 is_actually_complete = coq_interface.is_proof_complete()
-                print(f"   - CoqInterface reports complete: {is_actually_complete}")
+                print(f"   - RocqInterface reports complete: {is_actually_complete}")
                 is_complete = is_successful or is_actually_complete
             except Exception as e:
                 print(f"   - Error checking completion: {e}")

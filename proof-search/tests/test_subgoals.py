@@ -25,10 +25,9 @@ def _shared_coq(coq_factory):
 
 @pytest.fixture
 def coq(_shared_coq):
+    start = _shared_coq.checkpoint()
     yield _shared_coq
-    while len(_shared_coq.proof.steps) > 1:
-        _shared_coq.proof_file.pop_step(_shared_coq.proof)
-    _shared_coq._invalidate_goal_caches()
+    _shared_coq.restore(start)
 
 
 @pytest.fixture
@@ -38,9 +37,8 @@ def introduced_coq(coq):
 
 
 def test_the_opening_state_is_one_goal_with_no_hypotheses(coq):
-    status = coq.get_proof_status()
-    assert status["has_proof"], status
-    assert status["proof_steps"] == 1, "load() left more than 'Proof.'"
+    assert coq.has_active_proof()
+    assert coq.get_step_count() == 0, "load() left steps after 'Proof.'"
 
     subgoals = coq.get_subgoals()
     assert len(subgoals) == 1, f"expected a single goal, got {len(subgoals)}"

@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 
-# Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
 
 from utils.config import ProofAgentConfig
@@ -10,7 +9,6 @@ from tests.test_utils import (
     create_coq_interface,
     configure_test_library,
     reset_coq_file_to_admitted,
-    restore_coq_file_from_backup,
     temp_example_copy,
 )
 
@@ -19,7 +17,7 @@ coq_file = temp_example_copy("main_loop_invariant_2_established_Coq.v")
 config_file = PROJECT_ROOT / "configs" / "default_config.json"
 
 def print_current_goals(coq_interface):
-    """Print current goals from the CoqInterface"""
+    """Print current goals from the RocqInterface"""
     print("\n🎯 Current Goals:")
     try:
         goals_str = coq_interface.get_goal_str()
@@ -31,7 +29,7 @@ def print_current_goals(coq_interface):
         print(f"(Error getting goals: {e})")
 
 def print_current_hypotheses(coq_interface):
-    """Print current hypotheses from the CoqInterface"""
+    """Print current hypotheses from the RocqInterface"""
     print("\n🔍 Current Hypotheses:")
     try:
         hypotheses_str = coq_interface.get_hypothesis()
@@ -55,7 +53,7 @@ def print_current_proof_state(coq_interface):
     print("=" * 50)
 
 def print_steps(coq_interface):
-    """Print proof steps using CoqInterface"""
+    """Print proof steps using RocqInterface"""
     print("== Proof Steps ==")
     try:
         if coq_interface.proof and coq_interface.proof.steps:
@@ -93,21 +91,17 @@ def test_proof_with_correct_tactics():
         print(f"✅ Loaded configuration from {config_file}")
         print(f"📚 Library paths configured: {len(config.coq.library_paths)}")
         
-        # Initialize CoqInterface using configuration (agent will auto-create _CoqProject)
+        # Initialize RocqInterface using configuration (agent will auto-create _CoqProject)
         coq_interface = create_coq_interface(coq_file, config=config)
         
         try:
-            print("✅ Created CoqInterface with auto-configured libraries")
+            print("✅ Created RocqInterface with auto-configured libraries")
             
             print("✅ Cleaned file loaded successfully")
             
             # Get proof status using agent API after loading cleaned file
-            status = coq_interface.get_proof_status()
-            print(f"📊 Proof status after cleaning: loaded={status.get('has_proof')}, steps={status.get('proof_steps')}")
-            
-            assert status.get("has_proof", False), status
-            
-            print(f"🎯 Working on clean proof with {status['proof_steps']} initial steps")
+            assert coq_interface.has_active_proof()
+            print(f"🎯 Working on clean proof with {coq_interface.get_step_count()} initial steps")
             
             # Show initial state after cleaning
             print("\n" + "="*60)
@@ -141,7 +135,7 @@ def test_proof_with_correct_tactics():
                 print(f"📝 STEP {i}/{len(tactics)}: {tactic.strip()}")
                 print('='*60)
                 
-                # Apply tactic using CoqInterface API
+                # Apply tactic using RocqInterface API
                 success = coq_interface.apply_tactic(tactic)
                 assert success, (
                     f"{tactic.strip()} failed: {coq_interface.get_last_error()}"

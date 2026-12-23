@@ -4,9 +4,10 @@ from pathlib import Path
 import pytest
 
 import main as main_module
+from prover_backends.rocq.setup import clean_proof_file
 from tests.test_utils import create_coq_interface
 from utils.logger import setup_logger
-from utils.scratch import ScratchProof
+from prover_backends.rocq.scratch import ScratchProof
 
 
 def test_save_uses_flat_numeric_suffixes(tmp_path):
@@ -73,7 +74,7 @@ def test_clean_proof_file_does_not_create_a_backup(tmp_path):
     source = tmp_path / "proof.v"
     source.write_text("Theorem proof : True. Proof. exact I. Qed.\n")
 
-    assert main_module.clean_proof_file(str(source), setup_logger("test_scratch"))
+    assert clean_proof_file(str(source), setup_logger("test_scratch"))
     assert source.read_text().endswith("Proof.\nAdmitted.")
     assert not Path(f"{source}.backup").exists()
 
