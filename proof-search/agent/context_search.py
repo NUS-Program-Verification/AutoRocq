@@ -54,14 +54,14 @@ class ResultReducer:
         
         # Strategy 2: Medium results - boundary-aware truncation
         elif original_size <= self.max_medium_result:
-            if query_type in ['direct_search', 'search_lemma', 'search_pattern']:
+            if query_type == 'direct_search':
                 return self._boundary_aware_truncation(content, self.max_medium_result), "boundary_aware_truncation"
             else:
                 return content[:self.max_medium_result] + "\n... (truncated)", "simple_truncation"
         
         # Strategy 3: Large results - aggressive reduction
         else:
-            if query_type in ['direct_search', 'search_lemma', 'search_pattern']:
+            if query_type == 'direct_search':
                 return self._structured_summarization(content, goal_context), "structured_summary"
             else:
                 return self._boundary_aware_truncation(content, self.max_large_result), "boundary_aware_truncation"
@@ -303,11 +303,7 @@ class ResultReducer:
 
 
 class ContextSearch:
-    """The agent-facing search API: Coq query commands with adaptive reduction.
-
-    search() takes a command as written, execute_coq_query() is the typed entry
-    point, and the rest name one command each.
-    """
+    """The agent-facing search API: Coq query commands, as written, with adaptive reduction."""
     
     def __init__(self, coq_interface):
         """
@@ -366,56 +362,6 @@ class ContextSearch:
             reduction_applied=reduction_method
         )
     
-    def search_lemma(self, lemma_name: str, goal_context: str = "") -> SearchResult:
-        """Search for a specific lemma or theorem."""
-        query = f"Search {lemma_name}."
-        result = self.coq.execute_query(query)
-        return self._create_search_result(result, query, 'search_lemma', goal_context)
-    
-    def search_pattern(self, pattern: str, goal_context: str = "") -> SearchResult:
-        """Search for theorems matching a pattern."""
-        # Clean the pattern for Coq search
-        if not pattern.startswith('(') and not pattern.endswith(')'):
-            pattern = f"({pattern})"
-        
-        query = f"Search {pattern}."
-        result = self.coq.execute_query(query)
-        return self._create_search_result(result, query, 'search_pattern', goal_context)
-    
-    def print_definition(self, identifier: str) -> SearchResult:
-        """Print the definition of an identifier."""
-        query = f"Print {identifier}."
-        result = self.coq.execute_query(query)
-        return self._create_search_result(result, query, 'print_definition')
-    
-    def print_assumptions(self, identifier: str = None) -> SearchResult:
-        """Print assumptions of an identifier or all assumptions."""
-        if identifier:
-            query = f"Print Assumptions {identifier}."
-        else:
-            query = "Print Assumptions."
-        
-        result = self.coq.execute_query(query)
-        return self._create_search_result(result, query, 'print_assumptions')
-    
-    def locate_definition(self, identifier: str) -> SearchResult:
-        """Locate the definition of an identifier."""
-        query = f"Locate {identifier}."
-        result = self.coq.execute_query(query)
-        return self._create_search_result(result, query, 'locate_definition')
-    
-    def about_identifier(self, identifier: str) -> SearchResult:
-        """Get information about an identifier."""
-        query = f"About {identifier}."
-        result = self.coq.execute_query(query)
-        return self._create_search_result(result, query, 'about_identifier')
-    
-    def check_term(self, term: str) -> SearchResult:
-        """Check the type of a term."""
-        query = f"Check {term}."
-        result = self.coq.execute_query(query)
-        return self._create_search_result(result, query, 'check_term')
-    
     def search(self, query: str, goal_context: str = "") -> SearchResult:
         """Run a Coq query command as written, with adaptive result reduction.
 
@@ -448,84 +394,4 @@ class ContextSearch:
                 source='coq_command',
                 metadata={'query': query, 'error': str(e)},
                 result_size=len(error_message)
-            )
-    
-    def execute_coq_query(self, query_type: str, identifier: str = None, pattern: str = None, goal_context: str = "") -> SearchResult:
-        """Execute a Coq query by type with parameters and adaptive reduction."""
-        try:
-            if query_type.lower() == 'search':
-                if pattern:
-                    return self.search_pattern(pattern, goal_context)
-                elif identifier:
-                    return self.search_lemma(identifier, goal_context)
-                else:
-                    error_msg = "Search requires either identifier or pattern"
-                    return SearchResult(
-                        content=error_msg,
-                        source='coq_command',
-                        metadata={'query_type': query_type, 'error': 'Missing parameters'},
-                        result_size=len(error_msg)
-                    )
-            elif query_type.lower() == 'print':
-                if identifier:
-                    return self.print_definition(identifier)
-                else:
-                    error_msg = "Print requires identifier"
-                    return SearchResult(
-                        content=error_msg,
-                        source='coq_command',
-                        metadata={'query_type': query_type, 'error': 'Missing identifier'},
-                        result_size=len(error_msg)
-                    )
-            elif query_type.lower() == 'print_assumptions':
-                return self.print_assumptions(identifier)
-            elif query_type.lower() == 'locate':
-                if identifier:
-                    return self.locate_definition(identifier)
-                else:
-                    error_msg = "Locate requires identifier"
-                    return SearchResult(
-                        content=error_msg,
-                        source='coq_command',
-                        metadata={'query_type': query_type, 'error': 'Missing identifier'},
-                        result_size=len(error_msg)
-                    )
-            elif query_type.lower() == 'about':
-                if identifier:
-                    return self.about_identifier(identifier)
-                else:
-                    error_msg = "About requires identifier"
-                    return SearchResult(
-                        content=error_msg,
-                        source='coq_command',
-                        metadata={'query_type': query_type, 'error': 'Missing identifier'},
-                        result_size=len(error_msg)
-                    )
-            elif query_type.lower() == 'check':
-                if identifier:
-                    return self.check_term(identifier)
-                else:
-                    error_msg = "Check requires term"
-                    return SearchResult(
-                        content=error_msg,
-                        source='coq_command',
-                        metadata={'query_type': query_type, 'error': 'Missing term'},
-                        result_size=len(error_msg)
-                    )
-            else:
-                error_msg = f"Unknown query type: {query_type}"
-                return SearchResult(
-                    content=error_msg,
-                    source='coq_command',
-                    metadata={'query_type': query_type, 'error': 'Unknown query type'},
-                    result_size=len(error_msg)
-                )
-        except Exception as e:
-            error_msg = f"Error executing {query_type}: {str(e)}"
-            self.logger.error(error_msg)
-            return SearchResult(
-                content=error_msg,
-                source='coq_command',
-                metadata={'query_type': query_type, 'error': str(e)},
-                result_size=len(error_msg)
             )

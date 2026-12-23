@@ -10,7 +10,6 @@ from tests.test_utils import (
     create_coq_interface,
     configure_test_library,
     reset_coq_file_to_admitted,
-    restore_coq_file_from_backup,
     temp_example_copy,
 )
 
