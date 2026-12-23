@@ -45,6 +45,10 @@ Examples:
         help="Path to the Coq proof file (.v). If not specified, uses proof_file_path from config."
     )
     
+    parser.add_argument("--model", help="LLM model, overriding the configuration")
+    parser.add_argument("--max-tokens", type=int,
+                        help="Maximum generated tokens per model call, including reasoning tokens")
+
     parser.add_argument(
         "--theorem", "-t",
         help="Specific theorem name to prove (if not specified, proves current theorem in file)"
@@ -152,6 +156,9 @@ def validate_arguments(args, config: ProofAgentConfig) -> bool:
     # Validate max_steps
     if args.max_steps is not None and args.max_steps <= 0:
         print(f"Error: max-steps must be positive, got {args.max_steps}")
+        return False
+    if args.max_tokens is not None and args.max_tokens <= 0:
+        print("Error: max-tokens must be positive")
         return False
     
     return True
@@ -272,7 +279,7 @@ def initialize_components(args, config: ProofAgentConfig, logger) -> Dict[str, A
             api_key=getattr(config.llm, 'api_key', None),
             api_base=getattr(config.llm, 'api_base', None),
             max_tokens=getattr(config.llm, 'max_tokens', 2000),
-            timeout=getattr(config.llm, 'timeout', 30),
+            timeout=config.llm.timeout,
             history_file=str(history_file),
             enable_history_context=config.enable_history_context,
             enable_context_search=config.enable_context_search,
@@ -611,6 +618,8 @@ def main():
     
     # Override config with command line arguments ONLY if they were explicitly provided
     config.coq.max_steps = args.max_steps or config.coq.max_steps
+    config.llm.model = args.model or config.llm.model
+    config.llm.max_tokens = args.max_tokens or config.llm.max_tokens
     config.log_level = args.log_level or config.log_level
     if not config.log_file:
         config.log_file = str(Path(config.output_dir) / "autorocq.log")

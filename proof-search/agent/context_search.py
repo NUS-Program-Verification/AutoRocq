@@ -27,8 +27,7 @@ class ResultReducer:
     """Handles adaptive reduction of large search results."""
     
     def __init__(self):
-        self.max_small_result = 500       # Keep full results under 500 chars
-        self.max_medium_result = 1000     # Boundary-aware truncation for 500-1K
+        self.max_small_result = 1000      # Keep full results up to 1K chars
         self.max_large_result = 1000      # Heavy reduction for >1K
         self.max_entries = 10             # Max entries in summaries
         self.result_hit_count = {}        # Retrieval counts by qualified identifier
@@ -52,14 +51,7 @@ class ResultReducer:
         if original_size <= self.max_small_result:
             return content, "none"
         
-        # Strategy 2: Medium results - boundary-aware truncation
-        elif original_size <= self.max_medium_result:
-            if query_type == 'direct_search':
-                return self._boundary_aware_truncation(content, self.max_medium_result), "boundary_aware_truncation"
-            else:
-                return content[:self.max_medium_result] + "\n... (truncated)", "simple_truncation"
-        
-        # Strategy 3: Large results - aggressive reduction
+        # Strategy 2: Large results - aggressive reduction
         else:
             if query_type == 'direct_search':
                 return self._structured_summarization(content, goal_context), "structured_summary"

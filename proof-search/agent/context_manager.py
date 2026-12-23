@@ -321,6 +321,7 @@ class CoqChatSession:
                 "max_tokens": self.max_tokens,
                 "tools": self.tools,
                 "tool_choice": "required",
+                "timeout": self.timeout,
             }
             if self.api_key:
                 api_params["api_key"] = self.api_key
